@@ -1,0 +1,45 @@
+from datetime import timezone
+
+import pytest
+from factories import build_osr
+
+from osu_mcp.osr import ReplayError, read_replay
+
+LAZER = {"client_version": "2026.1117.0-lazer", "mods": [{"acronym": "HD"}], "statistics": {"great": 10}}
+
+
+def test_decimal_frames_life_bar_and_lazer_block(tmp_path):
+    frames = [(0, 256, -500, 0), (1392.92, 256, -500, 0), (10.5, 100, 100, 0), (16.25, 101, 102, 1),
+              (-3, 0, 0, 0), (-12345, 0, 0, 7)]
+    p = tmp_path / "r.osr"
+    p.write_bytes(build_osr(frames, md5="a" * 32, lazer=LAZER))
+    r = read_replay(p)
+    assert r.mode == 0 and r.beatmap_md5 == "a" * 32 and r.player == "Tester"
+    assert (r.n300, r.n100, r.n50, r.nmiss, r.max_combo) == (10, 2, 1, 3, 99)
+    assert r.life_bar == [(0.0, 1.0), (898.42, 0.5)]
+    assert r.lazer == LAZER
+    assert r.frames[:, 0] == pytest.approx([1403.42, 1419.67])
+    assert r.frames[:, 1:].tolist() == [[100, 100, 0], [101, 102, 1]]
+    assert r.timestamp.tzinfo == timezone.utc and r.timestamp.year > 2000
+
+
+def test_stable_replay_has_no_lazer_block(tmp_path):
+    p = tmp_path / "s.osr"
+    p.write_bytes(build_osr([(5, 1, 2, 0), (7, 3, 4, 1)], version=20230101))
+    r = read_replay(p)
+    assert r.lazer is None
+    assert r.frames.tolist() == [[5, 1, 2, 0], [12, 3, 4, 1]]
+
+
+def test_frames_false_skips_decompression(tmp_path):
+    p = tmp_path / "r.osr"
+    p.write_bytes(build_osr([(5, 1, 2, 0)], lazer=LAZER))
+    r = read_replay(p, frames=False)
+    assert r.frames.shape == (0, 4) and r.lazer == LAZER
+
+
+def test_truncated_file_raises(tmp_path):
+    p = tmp_path / "t.osr"
+    p.write_bytes(build_osr([(5, 1, 2, 0)])[:20])
+    with pytest.raises(ReplayError):
+        read_replay(p)
