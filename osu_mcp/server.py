@@ -1,31 +1,37 @@
-"""Server MCP de osu!: perfil, scores, replays y análisis."""
+"""Server MCP de osu!: perfil, scores, replays (API y lazer local) y análisis."""
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
-from osrparse import Replay
-
-from .analysis import analyze, md5_file, mods_str
+from .analysis import analyze, mods_str
 from .api import OsuClient, OsuError
-from .osr import read_lazer_info
+from .lazer import LazerError, parse_since
+from .lazer import LazerIndex as LazerIndexCls
+from .maps import find_beatmap
+from .osr import ReplayFile, read_replay
 
 try:  # mcp >= 2
     from mcp.server.mcpserver import MCPServer as _Server
 except ImportError:  # mcp 1.x
     from mcp.server.fastmcp import FastMCP as _Server
 
+LazerIndex = LazerIndexCls  # punto de inyección para tests
+
 mcp = _Server(
     "osu",
     instructions=(
         "Herramientas para revisar el perfil, scores y replays de osu!standard. "
-        "Para analizar un replay usa osu_analyze_score (por score id) u osu_analyze_replay (archivo local). "
-        "El juicio de notas se simula con las reglas de lazer o de Classic/stable según los mods del replay "
-        "(ver 'rules'). Revisa 'validation' y 'warnings' antes de confiar en los misses. "
+        "Para analizar usa osu_analyze_score (score id de la API) u osu_analyze_replay (ruta a un .osr o id "
+        "'lazer:<hash>'). Los replays de mapas graveyard/loved no se suben al servidor: búscalos con "
+        "osu_local_replays (lee el almacén de osu!lazer) y analízalos por su id 'lazer:'. "
+        "El análisis devuelve un resumen por defecto; pide detail='full' solo si necesitas cada stream, "
+        "bins o la lista completa de misses. El juicio se simula con las reglas de lazer o Classic/stable "
+        "según los mods (ver 'rules'); revisa 'validation' y 'warnings' antes de confiar en los misses. "
         "tremor_px solo sirve para comparar entre cuartos o partidas."
     ),
 )
 _client: OsuClient | None = None
+_me: str | None = None
 
 
 def client() -> OsuClient:
@@ -33,6 +39,38 @@ def client() -> OsuClient:
     if _client is None:
         _client = OsuClient()
     return _client
+
+
+def _my_name() -> str | None:
+    global _me
+    if _me is None:
+        try:
+            _me = client().user(None)["username"]
+        except Exception:  # noqa: BLE001
+            _me = ""
+    return _me or None
+
+
+def _index_if_any():
+    idx = LazerIndex()
+    return idx if idx.exists() else None
+
+
+def _replay_path(s: str) -> Path:
+    if s.strip().lower().startswith("lazer:"):
+        idx = LazerIndex()
+        idx.ensure()
+        try:
+            return idx.replay_path(s)
+        except LazerError:
+            idx.update()
+            return idx.replay_path(s)
+    return Path(s).expanduser()
+
+
+def _map_for(rp: Path, rep: ReplayFile | None = None) -> Path:
+    rep = rep or read_replay(rp, frames=False)
+    return find_beatmap(rep.beatmap_md5, rp.name, client(), _index_if_any())
 
 
 def _compact_score(s: dict) -> dict:
@@ -54,22 +92,6 @@ def _compact_score(s: dict) -> dict:
         has_replay=s.get("has_replay", s.get("replay")),
         date=s.get("ended_at") or s.get("created_at"),
     )
-
-
-def _beatmap_for(replay_path: Path) -> Path:
-    """Busca el .osu que corresponde al replay: por nombre de archivo o por hash."""
-    rep = Replay.from_path(str(replay_path))
-    c = client()
-    m = re.search(r"osu_(\d+)_\d+", replay_path.name)
-    if m:
-        p = c.download_osu(int(m.group(1)))
-        if md5_file(p) == rep.beatmap_hash:
-            return p
-    info = c.lookup_checksum(rep.beatmap_hash)
-    p = c.download_osu(int(info["id"]))
-    if md5_file(p) != rep.beatmap_hash:
-        raise OsuError("El mapa del replay cambió desde que se jugó (hash distinto). Pasa el .osu a mano.")
-    return p
 
 
 def _err(e: Exception) -> dict:
@@ -117,54 +139,69 @@ def osu_download_replay(score_id: int) -> dict:
 
 @mcp.tool()
 def osu_get_beatmap_file(beatmap_id: int | None = None, checksum: str | None = None) -> dict:
-    """Baja el .osu de una dificultad por id o por md5. Devuelve la ruta local."""
+    """Baja el .osu de una dificultad por id o por md5 (por md5 también busca en tu lazer). Devuelve la ruta."""
     try:
-        c = client()
-        if beatmap_id is None:
-            if not checksum:
-                return _err(OsuError("Pasa beatmap_id o checksum."))
-            beatmap_id = int(c.lookup_checksum(checksum)["id"])
-        return {"path": str(c.download_osu(beatmap_id))}
+        if beatmap_id is not None:
+            return {"path": str(client().download_osu(beatmap_id))}
+        if not checksum:
+            return _err(OsuError("Pasa beatmap_id o checksum."))
+        return {"path": str(find_beatmap(checksum, "", client(), _index_if_any()))}
     except Exception as e:  # noqa: BLE001
         return _err(e)
 
 
 @mcp.tool()
-def osu_analyze_replay(replay_path: str, beatmap_path: str | None = None) -> dict:
-    """Analiza un replay local con las reglas de lazer o Classic según sus mods: UR, timing, streams
-    (intervalo de tap vs requerido, aguante), cursor, temblor y misses. Si no pasas beatmap_path, baja el mapa solo."""
+def osu_analyze_replay(replay: str, beatmap_path: str | None = None, detail: str = "summary") -> dict:
+    """Analiza un replay: ruta a un .osr (también exports de lazer) o id 'lazer:<hash>' de osu_local_replays.
+    Reglas de lazer o Classic según sus mods: UR, timing, streams, cursor, temblor y misses.
+    detail: 'summary' (por defecto) o 'full'. Si no pasas beatmap_path, encuentra el mapa solo."""
     try:
-        rp = Path(replay_path).expanduser()
-        bp = Path(beatmap_path).expanduser() if beatmap_path else _beatmap_for(rp)
-        return analyze(rp, bp)
+        rp = _replay_path(replay)
+        bp = Path(beatmap_path).expanduser() if beatmap_path else _map_for(rp)
+        return analyze(rp, bp, detail=detail)
     except Exception as e:  # noqa: BLE001
         return _err(e)
 
 
 @mcp.tool()
-def osu_analyze_score(score_id: int) -> dict:
-    """Baja el replay de un score, baja su mapa y lo analiza. Requiere login."""
+def osu_analyze_score(score_id: int, detail: str = "summary") -> dict:
+    """Baja el replay de un score de la API, encuentra su mapa y lo analiza. Requiere login.
+    detail: 'summary' (por defecto) o 'full'."""
     try:
         rp = client().download_replay(score_id)
-        return analyze(rp, _beatmap_for(rp))
+        return analyze(rp, _map_for(rp), detail=detail)
     except Exception as e:  # noqa: BLE001
         return _err(e)
 
 
 @mcp.tool()
-def osu_replay_info(replay_path: str) -> dict:
-    """Datos básicos de un .osr sin analizarlo: jugador, mods, conteos, hash del mapa."""
+def osu_local_replays(since: str = "24h", beatmap: str | None = None, player: str | None = None,
+                      limit: int = 20) -> list | dict:
+    """Replays guardados en tu osu!lazer, incluidos los de mapas graveyard/loved que no se suben al servidor
+    y los de versiones viejas de un mapa. since: '24h', '7d' o fecha ISO; beatmap: texto del título;
+    player: por defecto tu usuario. Analiza uno con osu_analyze_replay(replay='lazer:<id>')."""
     try:
-        r = Replay.from_path(str(Path(replay_path).expanduser()))
+        idx = LazerIndex()
+        idx.ensure()
+        idx.update()
+        return idx.replays(parse_since(since), beatmap, player or _my_name(), max(1, min(limit, 200)))
     except Exception as e:  # noqa: BLE001
         return _err(e)
-    _, lz = read_lazer_info(Path(replay_path).expanduser())
-    out = dict(player=r.username, mods=mods_str(int(r.mods)), n300=r.count_300, n100=r.count_100,
-               n50=r.count_50, misses=r.count_miss, max_combo=r.max_combo,
-               beatmap_md5=r.beatmap_hash, played_at=str(r.timestamp), client="osu!stable")
-    if lz:
-        out.update(client=lz.get("client_version"), mods=lz.get("mods"), statistics=lz.get("statistics"),
-                   pauses=lz.get("pauses"))
+
+
+@mcp.tool()
+def osu_replay_info(replay: str) -> dict:
+    """Datos básicos de un replay (ruta o id 'lazer:') sin analizarlo: jugador, mods, conteos, hash del mapa."""
+    try:
+        r = read_replay(_replay_path(replay), frames=False)
+    except Exception as e:  # noqa: BLE001
+        return _err(e)
+    out = dict(player=r.player, mods=mods_str(r.mods), n300=r.n300, n100=r.n100, n50=r.n50, misses=r.nmiss,
+               max_combo=r.max_combo, beatmap_md5=r.beatmap_md5,
+               played_at=r.timestamp.isoformat(timespec="seconds"), client="osu!stable")
+    if r.lazer:
+        out.update(client=r.lazer.get("client_version"), mods=r.lazer.get("mods"),
+                   statistics=r.lazer.get("statistics"), pauses=r.lazer.get("pauses"))
     return out
 
 

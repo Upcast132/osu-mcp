@@ -1,7 +1,8 @@
-"""CLI: osu-mcp [serve|setup|login|analyze REPLAY [MAPA]]"""
+"""CLI: osu-mcp [serve|setup|login|index|analyze REPLAY|lazer:ID [MAPA] [--full]]"""
 import getpass
 import json
 import sys
+from pathlib import Path
 
 from .api import CONFIG, OsuClient, OsuError, REDIRECT, _save_private
 
@@ -21,17 +22,25 @@ def main() -> None:
             print(f"Guardado en {CONFIG}. Ahora corre: osu-mcp login")
         elif cmd == "login":
             print("Sesión iniciada como", OsuClient().login())
+        elif cmd == "index":
+            from .lazer import LazerIndex
+            idx = LazerIndex()
+            print(f"Indexando {idx.store} (solo se leen los archivos nuevos)…")
+            res = idx.update(progress=lambda i, n: print(f"\r  {i}/{n} archivos nuevos", end="", flush=True))
+            print(f"\nListo: {res['new']} nuevos ({res['osu']} mapas, {res['osr']} replays), "
+                  f"{res['removed']} eliminados. Índice: {idx.db}")
         elif cmd == "analyze" and len(sys.argv) >= 3:
-            from pathlib import Path
             from .analysis import analyze
-            from .server import _beatmap_for
-            rp = Path(sys.argv[2]).expanduser()
-            bp = Path(sys.argv[3]).expanduser() if len(sys.argv) > 3 else _beatmap_for(rp)
-            print(json.dumps(analyze(rp, bp), indent=2, ensure_ascii=False))
+            from .server import _map_for, _replay_path
+            args = [a for a in sys.argv[2:] if a != "--full"]
+            rp = _replay_path(args[0])
+            bp = Path(args[1]).expanduser() if len(args) > 1 else _map_for(rp)
+            detail = "full" if "--full" in sys.argv else "summary"
+            print(json.dumps(analyze(rp, bp, detail=detail), indent=2, ensure_ascii=False))
         else:
             print(__doc__)
             sys.exit(1)
-    except OsuError as e:
+    except (OsuError, ValueError) as e:
         print("Error:", e, file=sys.stderr)
         sys.exit(1)
 
