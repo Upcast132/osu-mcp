@@ -139,7 +139,8 @@ def describe_rules(r: dict) -> dict:
 
 # ---------------- simulación ----------------
 
-def simulate(bm: bmod.Beatmap, frames: np.ndarray, presses: np.ndarray, rules: dict) -> list:
+def simulate(bm: bmod.Beatmap, frames: np.ndarray, presses: np.ndarray, rules: dict,
+             t_end: float | None = None) -> list:
     """Devuelve la lista de objetos juzgables (círculos y cabezas de slider) con su resultado."""
     od, cs, ar = rules["od"], rules["cs"], rules["ar"]
     w300, w100, w50 = _window(od, 80, 50, 20), _window(od, 140, 100, 60), _window(od, 200, 150, 100)
@@ -228,7 +229,8 @@ def simulate(bm: bmod.Beatmap, frames: np.ndarray, presses: np.ndarray, rules: d
             if abs(off) < MISS_WINDOW:
                 judge(target, res, off if res != "miss" else None)
     for h in hit:
-        if not h["judged"]:
+        # si el replay se corta (fail), las notas con la ventana aún abierta nunca se juzgaron
+        if not h["judged"] and (t_end is None or h["t"] + w50 <= t_end + 1):
             judge(h, "miss", None)
     return hit, dict(w300=w300, w100=w100, w50=w50, radius=round(radius, 2))
 
@@ -341,8 +343,20 @@ def analyze(replay_path: str | Path, beatmap_path: str | Path, bin_seconds: floa
     rate = rules["rate"]
 
     fr = replay.frames
+    t_end = float(fr[-1, 0])
+    dead = [t for t, hp in replay.life_bar if hp <= 0]
+    if dead and dead[0] < t_end:  # fail: lazer sigue grabando durante la animación; cortar donde la vida llega a 0
+        t_end = dead[0]
+        fr = fr[fr[:, 0] <= t_end]
+    cut = [o for o in bm.objects if o.t > t_end]
+    if cut:  # fail o salida: lo que viene después del último frame nunca se juzgó
+        bm.objects = [o for o in bm.objects if o.t <= t_end]
+        rules["warnings"].append(f"El replay termina en {t_end / 1000:.1f} s (fail o salida): se analizan las "
+                                 f"{len(bm.objects)} notas hasta ahí; {len(cut)} quedan sin juzgar.")
     pr = _presses(fr)
-    hit, windows = simulate(bm, fr, pr, rules)
+    hit, windows = simulate(bm, fr, pr, rules, t_end=t_end if cut else None)
+    if cut:
+        hit = [h for h in hit if h["judged"]]
 
     # clasificación de streams (notas a 1/4 o menos)
     for i, h in enumerate(hit):

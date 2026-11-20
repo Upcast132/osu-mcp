@@ -54,3 +54,25 @@ def test_summary_is_default_only_when_asked():
     need(FOOL_REPLAY, FOOL_MAP)
     s = analyze(FOOL_REPLAY, FOOL_MAP, detail="summary")
     assert "streams_summary" in s and "streams" not in s and s["ur"] == 214.3
+
+
+FAILS = [
+    ("1/1b/1bcd1d0a6b533473230ebf6a088f13799652f5cd3405d41583f5c8c06e8f69fb", "12ea43d65787c2949bd2e3bcb5351db6",
+     (189, 36, 1, 24)),  # Crystalia, fail a los 44 s
+    ("0/02/023ae18ea865", "cc69c4423aa7ab0f0cc5c1cc8b5c99f7", (665, 48, 3, 72)),  # Rubik's Cube, fail a los 207 s
+]
+
+
+@pytest.mark.parametrize("replay,map_md5,counts", FAILS)
+def test_failed_play_only_judges_until_the_fail(replay, map_md5, counts):
+    folder, prefix = (STORE / replay).parent, (STORE / replay).name
+    found = sorted(folder.glob(prefix + "*")) if folder.exists() else []
+    mp = H / f".local/share/osu-mcp/maps/{map_md5}.osu"
+    if not found:
+        pytest.skip("falta el replay local")
+    need(mp)
+    r = analyze(found[0], mp)
+    real = r["validation"]["real"]
+    assert (real["great"], real["ok"], real["meh"], real["miss"]) == counts
+    assert r["validation"]["simulated"] == real
+    assert any("termina" in w for w in r["warnings"])
