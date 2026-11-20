@@ -1,0 +1,81 @@
+# osu-mcp
+
+Server MCP para que Claude revise tu perfil, tus scores y tus replays de osu!standard.
+
+## Herramientas
+
+| Tool | Qué hace | Necesita login |
+|---|---|---|
+| `osu_get_user` | Estadísticas de un jugador (sin nombre: las tuyas) | Solo para las tuyas sin nombre |
+| `osu_get_scores` | Scores `recent`, `best` o `firsts` | No (con nombre) |
+| `osu_download_replay` | Baja el `.osr` de un score | Sí |
+| `osu_get_beatmap_file` | Baja el `.osu` por id o md5 | md5 sí necesita credenciales |
+| `osu_analyze_replay` | Analiza un `.osr` local. Baja el mapa solo | No, si el archivo se llama `solo-replay-osu_<id>_<score>.osr` |
+| `osu_analyze_score` | Baja replay + mapa y analiza | Sí |
+| `osu_replay_info` | Datos básicos de un `.osr` | No |
+
+El análisis da: UR total, en streams y por cuartos del mapa, error promedio, intervalo de tap contra el que pide cada stream (en bloques de 3 s, para ver dónde te quedas sin aguante), distancia del cursor a cada nota, temblor del cursor y alternancia de teclas.
+
+### Simulación del juicio
+
+Los replays de lazer traen dentro mods, ajustes de mods y estadísticas reales. El análisis los lee y elige las reglas:
+
+- **Lazer** (por defecto): puedes tocar la siguiente nota apenas pasa el tiempo de la anterior y las anteriores sin juzgar cuentan miss. Un tap hasta 400 ms antes de tiempo cuenta miss.
+- **Classic** con "classic note lock": note lock completa como en stable. También detecta cabezas de slider sin precisión, vida clásica y el resto de opciones de Classic, cada una por separado.
+- **Stable**: si el replay no es de lazer.
+
+Además aplica stacking, HR, EZ, Mirror, Difficulty Adjust y velocidad personalizada de DT/HT/NC/DC. Los mods que mueven notas o cambian el input (Random, Relax, Magnetised, Barrel Roll, etc.) generan un aviso en `warnings`.
+
+`validation` compara la simulación con el resultado real. Con tres replays de lazer de prueba coincidió exacto en 300/100/50/miss.
+
+### Temblor
+
+`tremor_px` es la amplitud del cursor en la banda de 6 a 12 Hz (temblor fisiológico), medida solo cuando el cursor va lento y fuera de streams. Sirve para comparar cuartos del mapa o partidas entre sí, no como valor absoluto.
+
+## Instalación
+
+```bash
+pipx install ./osu-mcp      # o: uv tool install ./osu-mcp
+```
+
+## Credenciales
+
+1. Ve a https://osu.ppy.sh/home/account/edit, sección OAuth, y crea un cliente nuevo.
+2. Callback URL: `http://localhost:7270/callback`
+3. Corre:
+
+```bash
+osu-mcp setup   # pide Client ID y Secret, los guarda en ~/.config/osu-mcp/config.json (permisos 600)
+osu-mcp login   # abre el navegador, autorizas, y guarda el token en ~/.config/osu-mcp/tokens.json
+```
+
+El token se renueva solo. Si deja de funcionar, corre `osu-mcp login` otra vez.
+
+## Conectarlo
+
+Claude Code:
+
+```bash
+claude mcp add osu -- osu-mcp serve
+```
+
+Claude Desktop (`claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "osu": { "command": "osu-mcp", "args": ["serve"] }
+  }
+}
+```
+
+Si el cliente no encuentra el comando, usa la ruta completa (`which osu-mcp`).
+
+## Uso desde terminal
+
+```bash
+osu-mcp analyze ~/Descargas/solo-replay-osu_3010441_7918862613.osr
+osu-mcp analyze replay.osr mapa.osu
+```
+
+Los replays y mapas bajados quedan en `~/.local/share/osu-mcp/`.
