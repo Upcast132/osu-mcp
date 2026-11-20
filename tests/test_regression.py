@@ -1,0 +1,56 @@
+"""Regresión con replays reales del usuario. Se saltan si los archivos no existen (no van al repo)."""
+from pathlib import Path
+
+import pytest
+
+from osu_mcp.analysis import analyze
+
+H = Path.home()
+FOOL_REPLAY = H / ".local/share/osu-mcp/replays/7918862613.osr"
+FOOL_MAP = H / ".local/share/osu-mcp/maps/3010441.osu"
+STORE = H / ".local/share/osu/files"
+OLD_MAP = STORE / "0/08/0811ce933fbdcba63334e81be34569058d7e560b66b1e64750ef3ee3f84b9cc6"
+NEW_MAP = STORE / "f/f5/f5a5ab4573c42cf08c5057618ae24c052ef6311c44a364274b5665aa799fdbe6"
+STORE_REPLAY = STORE / "f/f9/f90a1994e769edf46ba9ec1cf14352ac547215aa2517b7084f2eedcdcd778755"
+EXPORTS = H / ".local/share/osu/exports"
+
+
+def need(*paths):
+    for p in paths:
+        if not p.exists():
+            pytest.skip(f"falta archivo local: {p}")
+
+
+def check(r, counts, ur):
+    real = r["validation"]["real"]
+    assert (real["great"], real["ok"], real["meh"], real["miss"]) == counts
+    assert r["validation"]["simulated"] == real
+    assert r["ur"] == ur
+
+
+def test_fool_moon_api_replay():
+    need(FOOL_REPLAY, FOOL_MAP)
+    check(analyze(FOOL_REPLAY, FOOL_MAP), (848, 95, 8, 10), 214.3)
+
+
+@pytest.mark.parametrize("stamp,counts,ur", [
+    ("2026-11-10_18-05", (790, 138, 10, 53), 195.3),
+    ("2026-11-20_15-02", (787, 144, 11, 49), 196.5),
+])
+def test_angels_crying_exports(stamp, counts, ur):
+    files = sorted(EXPORTS.glob(f"*Angels Crying*({stamp}).osr"))
+    if not files:
+        pytest.skip("falta el export")
+    need(OLD_MAP)
+    check(analyze(files[0], OLD_MAP), counts, ur)
+
+
+def test_angels_crying_store_replay():
+    need(STORE_REPLAY, NEW_MAP)
+    check(analyze(STORE_REPLAY, NEW_MAP), (800, 120, 17, 54), 197.0)
+
+
+def test_summary_is_default_only_when_asked():
+    need(FOOL_REPLAY, FOOL_MAP)
+    s = analyze(FOOL_REPLAY, FOOL_MAP, detail="summary")
+    assert "streams_summary" in s and "streams" not in s and s["ur"] == 214.3

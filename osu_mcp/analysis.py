@@ -12,10 +12,9 @@ from collections import Counter
 from pathlib import Path
 
 import numpy as np
-from osrparse import Replay
 
 from . import beatmap as bmod
-from .osr import read_lazer_info
+from .osr import ReplayFile, read_replay
 
 MISS_WINDOW = 400.0
 
@@ -50,7 +49,7 @@ def _window(od: float, lo: float, mid: float, hi: float) -> float:
 
 # ---------------- reglas a partir de los mods ----------------
 
-def resolve_rules(replay: Replay, lazer: dict | None, diff: dict) -> dict:
+def resolve_rules(replay: ReplayFile, lazer: dict | None, diff: dict) -> dict:
     if lazer:
         mods = {m["acronym"]: (m.get("settings") or {}) for m in lazer.get("mods", [])}
     else:
@@ -276,14 +275,34 @@ class Tremor:
         return round(float(np.sqrt(self.amp2[m].mean() / 2)), 2)
 
 
-def _frames(replay: Replay) -> np.ndarray:
-    t = 0
-    out = []
-    for f in replay.replay_data:
-        t += f.time_delta
-        out.append((t, f.x, f.y, int(f.keys)))
-    fr = np.array(out, dtype=float)
-    return fr[np.argsort(fr[:, 0], kind="stable")]
+def cluster_misses(times, gap: float = 3.0, top: int = 8) -> list[dict]:
+    """Agrupa misses separados por ≤ gap segundos; devuelve los `top` grupos más grandes, por tiempo."""
+    groups = []
+    for t in sorted(times):
+        if groups and t - groups[-1][-1] <= gap:
+            groups[-1].append(t)
+        else:
+            groups.append([t])
+    best = sorted(groups, key=len, reverse=True)[:top]
+    return [dict(start_s=round(g[0], 2), end_s=round(g[-1], 2), count=len(g)) for g in sorted(best, key=lambda g: g[0])]
+
+
+SUMMARY_KEYS = ("beatmap", "player", "rules", "warnings", "validation", "max_combo", "ur", "ur_converted",
+                "mean_error_ms", "ur_streams", "ur_non_streams", "by_quarter", "key_alternation_pct")
+STREAM_KEYS = ("start_s", "notes", "required_interval_ms", "tap_interval_ms", "ur", "misses")
+
+
+def summarize(full: dict) -> dict:
+    out = {k: full[k] for k in SUMMARY_KEYS}
+    out["tremor_px_outside_streams"] = full["tremor_px"]["outside_streams"]
+    streams = full["streams"]
+    long = [s for s in streams if s["notes"] >= 8]
+    worst = sorted(long, key=lambda s: s["ur"] if s["ur"] is not None else -1, reverse=True)[:3]
+    out["streams_summary"] = dict(count=len(streams), notes=sum(s["notes"] for s in streams),
+                                  worst=[{k: s[k] for k in STREAM_KEYS} for s in worst])
+    out["miss_clusters"] = full["miss_clusters"]
+    out["detail"] = "resumen; usa detail='full' para ver cada stream, bins y la lista de misses"
+    return out
 
 
 def _presses(fr: np.ndarray) -> np.ndarray:
@@ -297,13 +316,18 @@ def _presses(fr: np.ndarray) -> np.ndarray:
     return np.array(out, dtype=float).reshape(-1, 4)
 
 
-def analyze(replay_path: str | Path, beatmap_path: str | Path, bin_seconds: float = 3.0) -> dict:
-    replay = Replay.from_path(str(replay_path))
-    if replay.mode.value != 0:
+def analyze(replay_path: str | Path, beatmap_path: str | Path, bin_seconds: float = 3.0,
+            detail: str = "full") -> dict:
+    if detail not in ("summary", "full"):
+        raise ValueError("detail debe ser 'summary' o 'full'")
+    replay = read_replay(replay_path)
+    if replay.mode != 0:
         raise ValueError("Solo se analiza osu!standard")
-    if replay.beatmap_hash != md5_file(beatmap_path):
+    if replay.beatmap_md5 != md5_file(beatmap_path):
         raise ValueError("El .osu no corresponde a este replay (hash distinto)")
-    _, lazer = read_lazer_info(replay_path)
+    if len(replay.frames) == 0:
+        raise ValueError("El replay no tiene frames")
+    lazer = replay.lazer
 
     bm = bmod.parse(beatmap_path)
     rules = resolve_rules(replay, lazer, bm.diff)
@@ -312,7 +336,7 @@ def analyze(replay_path: str | Path, beatmap_path: str | Path, bin_seconds: floa
     bmod.apply_stacking(bm, rules["ar"])
     rate = rules["rate"]
 
-    fr = _frames(replay)
+    fr = replay.frames
     pr = _presses(fr)
     hit, windows = simulate(bm, fr, pr, rules)
 
@@ -398,14 +422,14 @@ def analyze(replay_path: str | Path, beatmap_path: str | Path, bin_seconds: floa
         st = lazer.get("statistics", {})
         real = dict(great=st.get("great", 0), ok=st.get("ok", 0), meh=st.get("meh", 0), miss=st.get("miss", 0))
     else:
-        real = dict(great=replay.count_300, ok=replay.count_100, meh=replay.count_50, miss=replay.count_miss)
+        real = dict(great=replay.n300, ok=replay.n100, meh=replay.n50, miss=replay.nmiss)
     simulated = dict(great=sim.get("300", 0) + n_spin, ok=sim.get("100", 0), meh=sim.get("50", 0),
                      miss=sim.get("miss", 0))
 
     ur_all = _ur(errs)
-    return dict(
+    out = dict(
         beatmap=f"{bm.title} [{bm.version}]",
-        player=replay.username,
+        player=replay.player,
         rules=describe_rules(rules),
         warnings=rules["warnings"],
         hit_windows_ms=dict(w300=windows["w300"], w100=windows["w100"], w50=windows["w50"], miss=MISS_WINDOW),
@@ -427,4 +451,6 @@ def analyze(replay_path: str | Path, beatmap_path: str | Path, bin_seconds: floa
         streams=streams,
         misses=[dict(t_s=round(h["t"] / 1000, 2), kind=h["kind"], in_stream=bool(h["stream"]))
                 for h in hit if h["res"] == "miss"][:80],
+        miss_clusters=cluster_misses([h["t"] / 1000 for h in hit if h["res"] == "miss"]),
     )
+    return summarize(out) if detail == "summary" else out
