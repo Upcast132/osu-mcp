@@ -24,3 +24,16 @@ def test_local_replays_without_index(monkeypatch, tmp_path):
     monkeypatch.setattr(server, "LazerIndex", lambda: server.LazerIndexCls(tmp_path / "osu", tmp_path / "i.sqlite"))
     out = server.osu_local_replays()
     assert "osu-mcp index" in out["error"]
+
+
+def test_local_replays_with_unfinished_index_returns_note(monkeypatch, tmp_path):
+    from factories import build_osr as b, put
+    root = tmp_path / "osu"
+    for i in range(3):
+        put(root, b([(i, 1, 1, 0)], player="Upcast"))
+    idx_cls = lambda: server.LazerIndexCls(root, tmp_path / "i.sqlite")  # noqa: E731
+    idx_cls().con()  # índice creado pero vacío
+    monkeypatch.setattr(server, "LazerIndex", idx_cls)
+    monkeypatch.setattr(server, "MAX_NEW_IN_TOOL", 2)
+    out = server.osu_local_replays(since=None, player="Upcast")
+    assert out["replays"] == [] and "osu-mcp index" in out["note"]

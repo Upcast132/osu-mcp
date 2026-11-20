@@ -35,3 +35,11 @@ def test_summary_is_compact():
     assert [w["start_s"] for w in out["streams_summary"]["worst"]] == [3, 5, 2]
     assert out["tremor_px_outside_streams"] == 2.0
     assert out["miss_clusters"] == [dict(start_s=1, end_s=1, count=1)]
+
+
+def test_summary_counts_omitted_misses():
+    full = _full()
+    full["validation"] = {"simulated": {"miss": 4}}
+    assert summarize(full)["miss_clusters_omitted"] == 3
+    full["validation"] = {"simulated": {"miss": 1}}
+    assert "miss_clusters_omitted" not in summarize(full)

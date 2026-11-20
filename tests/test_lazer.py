@@ -72,3 +72,12 @@ def test_parse_since():
     assert parse_since("2026-11-20").endswith("+00:00")
     with pytest.raises(LazerError):
         parse_since("ayer")
+
+
+def test_update_refuses_big_batches(store):
+    root, db, *_ = store
+    idx = LazerIndex(root, db)
+    with pytest.raises(LazerError, match="osu-mcp index"):
+        idx.update(max_new=2)
+    assert idx.replays() == []  # no procesó nada
+    assert idx.update(max_new=3)["new"] == 3

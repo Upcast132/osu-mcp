@@ -16,6 +16,7 @@ except ImportError:  # mcp 1.x
     from mcp.server.fastmcp import FastMCP as _Server
 
 LazerIndex = LazerIndexCls  # punto de inyección para tests
+MAX_NEW_IN_TOOL = 3000  # más archivos nuevos que esto: la tool no indexa, pide `osu-mcp index`
 
 mcp = _Server(
     "osu",
@@ -63,7 +64,7 @@ def _replay_path(s: str) -> Path:
         try:
             return idx.replay_path(s)
         except LazerError:
-            idx.update()
+            idx.update(max_new=MAX_NEW_IN_TOOL)
             return idx.replay_path(s)
     return Path(s).expanduser()
 
@@ -175,16 +176,24 @@ def osu_analyze_score(score_id: int, detail: str = "summary") -> dict:
 
 
 @mcp.tool()
-def osu_local_replays(since: str = "24h", beatmap: str | None = None, player: str | None = None,
-                      limit: int = 20) -> list | dict:
+def osu_local_replays(since: str | None = "24h", beatmap: str | None = None, player: str | None = None,
+                      limit: int = 20) -> dict:
     """Replays guardados en tu osu!lazer, incluidos los de mapas graveyard/loved que no se suben al servidor
-    y los de versiones viejas de un mapa. since: '24h', '7d' o fecha ISO; beatmap: texto del título;
-    player: por defecto tu usuario. Analiza uno con osu_analyze_replay(replay='lazer:<id>')."""
+    y los de versiones viejas de un mapa. since: '24h', '7d', fecha ISO o null (todo); beatmap: texto del
+    título; player: por defecto tu usuario. Analiza uno con osu_analyze_replay(replay='lazer:<id>').
+    Devuelve {'replays': [...]} y, si el índice está incompleto, una 'note'."""
     try:
         idx = LazerIndex()
         idx.ensure()
-        idx.update()
-        return idx.replays(parse_since(since), beatmap, player or _my_name(), max(1, min(limit, 200)))
+        note = None
+        try:
+            idx.update(max_new=MAX_NEW_IN_TOOL)
+        except LazerError as e:
+            note = f"{e} Muestro solo lo que ya está indexado."
+        out = {"replays": idx.replays(parse_since(since), beatmap, player or _my_name(), max(1, min(limit, 200)))}
+        if note:
+            out["note"] = note
+        return out
     except Exception as e:  # noqa: BLE001
         return _err(e)
 

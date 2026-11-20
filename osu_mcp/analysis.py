@@ -301,6 +301,10 @@ def summarize(full: dict) -> dict:
     out["streams_summary"] = dict(count=len(streams), notes=sum(s["notes"] for s in streams),
                                   worst=[{k: s[k] for k in STREAM_KEYS} for s in worst])
     out["miss_clusters"] = full["miss_clusters"]
+    total = (full["validation"].get("simulated") or {}).get("miss")
+    shown = sum(c["count"] for c in full["miss_clusters"])
+    if total is not None and total > shown:
+        out["miss_clusters_omitted"] = total - shown
     out["detail"] = "resumen; usa detail='full' para ver cada stream, bins y la lista de misses"
     return out
 

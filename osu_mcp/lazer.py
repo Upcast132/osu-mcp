@@ -108,7 +108,7 @@ class LazerIndex:
     def con(self) -> sqlite3.Connection:
         if self._con is None:
             self.db.parent.mkdir(parents=True, exist_ok=True)
-            self._con = sqlite3.connect(self.db)
+            self._con = sqlite3.connect(self.db, timeout=30)
             self._con.executescript(SCHEMA)
         return self._con
 
@@ -129,11 +129,16 @@ class LazerIndex:
                 found.update(f.name for f in os.scandir(b.path) if f.is_file(follow_symlinks=False))
         return found
 
-    def update(self, progress=None) -> dict:
+    def update(self, progress=None, max_new: int | None = None) -> dict:
+        """Indexa lo nuevo y olvida lo borrado. Con max_new, si hay más archivos nuevos que eso no toca
+        nada y lanza LazerError (para no bloquear una tool mientras falta la indexación inicial)."""
         present = self._scan()
         con = self.con()
         known = {r[0] for r in con.execute("SELECT sha FROM files")}
         gone, new = known - present, sorted(present - known)
+        if max_new is not None and len(new) > max_new:
+            raise LazerError(f"Hay {len(new)} archivos de lazer sin indexar. Corre `osu-mcp index` en una "
+                             "terminal (o espera a que termine si ya está corriendo).")
         for sha in gone:
             for table in ("files", "maps", "replays"):
                 con.execute(f"DELETE FROM {table} WHERE sha=?", (sha,))
