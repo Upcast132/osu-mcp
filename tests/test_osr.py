@@ -52,3 +52,16 @@ def test_lazer_accuracy_matches_the_game():
                  "maximum_statistics": {"great": 567, "large_tick_hit": 32, "ignore_hit": 200, "slider_tail_hit": 200}}
     assert round(lazer_accuracy(jump_pack), 2) == 79.68
     assert lazer_accuracy({"statistics": {}}) is None
+
+
+def test_lazer_accuracy_on_fail_uses_only_judged_objects():
+    from osu_mcp.osr import lazer_accuracy
+    rubiks = {"rank": "F",
+              "statistics": {"miss": 72, "meh": 3, "ok": 48, "great": 665, "large_tick_miss": 3, "large_tick_hit": 252,
+                             "small_bonus": 7, "large_bonus": 3, "ignore_miss": 24, "ignore_hit": 386,
+                             "slider_tail_hit": 378},
+              "maximum_statistics": {"great": 813, "large_tick_hit": 265, "small_bonus": 7, "large_bonus": 5,
+                                     "ignore_hit": 403, "slider_tail_hit": 403}}
+    # 788 notas juzgadas, 255 ticks, 402 finales de slider (378 + 24 ignore_miss)
+    expected = 100 * (665 * 300 + 48 * 100 + 3 * 50 + 252 * 30 + 378 * 150) / (788 * 300 + 255 * 30 + 402 * 150)
+    assert lazer_accuracy(rubiks) == pytest.approx(expected)

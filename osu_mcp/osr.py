@@ -121,8 +121,15 @@ ACC_VALUES = {"great": 300, "ok": 100, "meh": 50, "miss": 0, "large_tick_hit": 3
 
 def lazer_accuracy(lazer: dict) -> float | None:
     """Precisión (%) como la calcula lazer: lo logrado sobre el máximo de maximum_statistics.
-    En fails el máximo es el mapa entero, así que da menos que lo que muestra el juego."""
+    En fails (rank F) el máximo sería el mapa entero; se usa solo lo juzgado hasta el fail
+    (aproximado: los finales de slider fallados se cuentan desde ignore_miss)."""
     st, mx = lazer.get("statistics") or {}, lazer.get("maximum_statistics") or {}
+    if lazer.get("rank") == "F":
+        g = lambda k: st.get(k, 0)  # noqa: E731
+        tails = min(mx.get("slider_tail_hit", 0), g("slider_tail_hit") + g("ignore_miss"))
+        mx = dict(great=g("great") + g("ok") + g("meh") + g("miss"),
+                  large_tick_hit=g("large_tick_hit") + g("large_tick_miss"),
+                  small_tick_hit=g("small_tick_hit") + g("small_tick_miss"), slider_tail_hit=tails)
     den = sum(v * mx.get(k, 0) for k, v in ACC_VALUES.items())
     if not den:
         return None
