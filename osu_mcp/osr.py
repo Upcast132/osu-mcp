@@ -114,6 +114,21 @@ def parse_frames(data: str) -> np.ndarray:
     return fr[np.argsort(fr[:, 0], kind="stable")]
 
 
+# Valor de cada resultado para la precisión de lazer (los bonus y los ignore_* no cuentan)
+ACC_VALUES = {"great": 300, "ok": 100, "meh": 50, "miss": 0, "large_tick_hit": 30, "small_tick_hit": 10,
+              "slider_tail_hit": 150}
+
+
+def lazer_accuracy(lazer: dict) -> float | None:
+    """Precisión (%) como la calcula lazer: lo logrado sobre el máximo de maximum_statistics.
+    En fails el máximo es el mapa entero, así que da menos que lo que muestra el juego."""
+    st, mx = lazer.get("statistics") or {}, lazer.get("maximum_statistics") or {}
+    den = sum(v * mx.get(k, 0) for k, v in ACC_VALUES.items())
+    if not den:
+        return None
+    return 100 * sum(v * st.get(k, 0) for k, v in ACC_VALUES.items()) / den
+
+
 def _timestamp(ticks: int) -> datetime:
     try:
         return _EPOCH + timedelta(microseconds=ticks // 10)

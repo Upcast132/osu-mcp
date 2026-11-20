@@ -43,3 +43,12 @@ def test_truncated_file_raises(tmp_path):
     p.write_bytes(build_osr([(5, 1, 2, 0)])[:20])
     with pytest.raises(ReplayError):
         read_replay(p)
+
+
+def test_lazer_accuracy_matches_the_game():
+    from osu_mcp.osr import lazer_accuracy
+    jump_pack = {"statistics": {"miss": 75, "meh": 2, "ok": 78, "great": 412, "large_tick_hit": 32, "ignore_miss": 26,
+                                "ignore_hit": 189, "slider_tail_hit": 185},
+                 "maximum_statistics": {"great": 567, "large_tick_hit": 32, "ignore_hit": 200, "slider_tail_hit": 200}}
+    assert round(lazer_accuracy(jump_pack), 2) == 79.68
+    assert lazer_accuracy({"statistics": {}}) is None

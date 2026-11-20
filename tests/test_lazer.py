@@ -81,3 +81,15 @@ def test_update_refuses_big_batches(store):
         idx.update(max_new=2)
     assert idx.replays() == []  # no procesó nada
     assert idx.update(max_new=3)["new"] == 3
+
+
+def test_replays_use_lazer_accuracy_and_rank(tmp_path):
+    root = tmp_path / "osu"
+    lz = {"rank": "A", "statistics": {"great": 9, "ok": 1, "slider_tail_hit": 2},
+          "maximum_statistics": {"great": 10, "slider_tail_hit": 2}}
+    put(root, build_osr([(0, 1, 1, 0)], player="Upcast", counts=(9, 1, 0, 0, 0, 0), lazer=lz))
+    idx = LazerIndex(root, tmp_path / "i.sqlite")
+    idx.update()
+    row = idx.replays()[0]
+    assert row["rank"] == "A"
+    assert row["accuracy"] == round(100 * (9 * 300 + 100 + 2 * 150) / (10 * 300 + 2 * 150), 2)

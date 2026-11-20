@@ -16,7 +16,7 @@ from pathlib import Path
 
 from .analysis import mods_str
 from .api import DATA_DIR, OsuError
-from .osr import ReplayError, read_replay
+from .osr import ReplayError, lazer_accuracy, read_replay
 
 MAX_SIZE = 20 * 1024 * 1024
 _HEX32 = re.compile(rb"[0-9a-f]{32}")
@@ -219,10 +219,18 @@ class LazerIndex:
         for (sha, at, pl, md5, mods, a, b, c, miss, combo, client, artist, title, version, bid) in \
                 self.con().execute(q, args):
             total = a + b + c + miss
+            acc = 100 * (300 * a + 100 * b + 50 * c) / (300 * total) if total else None
+            rank, lz_mods = None, None
+            try:  # datos de lazer: precisión como la del juego, rank (F = fail) y mods con ajustes
+                lz = read_replay(self.path_of(sha), frames=False).lazer or {}
+                acc = lazer_accuracy(lz) or acc
+                rank = lz.get("rank")
+                lz_mods = "".join(m.get("acronym", "") for m in lz.get("mods") or []) or None
+            except (OSError, ReplayError):
+                pass
             out.append(dict(
                 id=f"lazer:{sha[:12]}", played_at=at, player=pl,
                 map=f"{artist} - {title} [{version}]" if title else None, beatmap_id=bid, beatmap_md5=md5,
-                mods=mods_str(mods), n300=a, n100=b, n50=c, misses=miss,
-                accuracy=round(100 * (300 * a + 100 * b + 50 * c) / (300 * total), 2) if total else None,
-                max_combo=combo, client=client))
+                mods=lz_mods or mods_str(mods), rank=rank, n300=a, n100=b, n50=c, misses=miss,
+                accuracy=round(acc, 2) if acc is not None else None, max_combo=combo, client=client))
         return out
