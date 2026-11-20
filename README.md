@@ -9,10 +9,11 @@ Server MCP para que Claude revise tu perfil, tus scores y tus replays de osu!sta
 | `osu_get_user` | Estadísticas de un jugador (sin nombre: las tuyas) | Solo para las tuyas sin nombre |
 | `osu_get_scores` | Scores `recent`, `best` o `firsts` | No (con nombre) |
 | `osu_download_replay` | Baja el `.osr` de un score | Sí |
-| `osu_get_beatmap_file` | Baja el `.osu` por id o md5 | md5 sí necesita credenciales |
-| `osu_analyze_replay` | Analiza un `.osr` local. Baja el mapa solo | No, si el archivo se llama `solo-replay-osu_<id>_<score>.osr` |
+| `osu_get_beatmap_file` | Baja el `.osu` por id o md5 (por md5 también busca en lazer) | md5 en la API sí |
+| `osu_analyze_replay` | Analiza un `.osr` (también exports de lazer) o un id `lazer:` | No, si el mapa está en caché o en lazer |
 | `osu_analyze_score` | Baja replay + mapa y analiza | Sí |
-| `osu_replay_info` | Datos básicos de un `.osr` | No |
+| `osu_local_replays` | Lista replays guardados en tu lazer (graveyard/loved incluidos) | No |
+| `osu_replay_info` | Datos básicos de un `.osr` o id `lazer:` | No |
 
 El análisis da: UR total, en streams y por cuartos del mapa, error promedio, intervalo de tap contra el que pide cada stream (en bloques de 3 s, para ver dónde te quedas sin aguante), distancia del cursor a cada nota, temblor del cursor y alternancia de teclas.
 
@@ -31,6 +32,28 @@ Además aplica stacking, HR, EZ, Mirror, Difficulty Adjust y velocidad personali
 ### Temblor
 
 `tremor_px` es la amplitud del cursor en la banda de 6 a 12 Hz (temblor fisiológico), medida solo cuando el cursor va lento y fuera de streams. Sirve para comparar cuartos del mapa o partidas entre sí, no como valor absoluto.
+
+### Resumen o detalle
+
+El análisis devuelve un resumen por defecto (UR, validación, cuartos, los 3 peores streams y los misses
+agrupados por tramo). Con `detail="full"` (o `osu-mcp analyze ... --full`) devuelve cada stream con sus
+bloques de 3 s y la lista de misses.
+
+## Replays locales de lazer
+
+Los replays de mapas graveyard o loved no se suben al servidor, pero lazer los guarda en su almacén
+(`~/.local/share/osu/files`, cada archivo nombrado por su SHA-256). osu-mcp lo indexa en
+`~/.local/share/osu-mcp/lazer.sqlite` sin modificar nada de lazer:
+
+```bash
+osu-mcp index      # la primera vez tarda unos minutos; después solo procesa lo nuevo
+```
+
+Luego `osu_local_replays` lista tus replays (por defecto las últimas 24 h) con ids `lazer:<hash>` que
+`osu_analyze_replay` acepta. El índice también sirve para encontrar el `.osu` de versiones viejas de un
+mapa que la API ya no conoce. Si lazer está en otra carpeta, define `OSU_LAZER_DIR`.
+
+La API limita las peticiones: si responde 429, osu-mcp espera y reintenta (hasta ~1 minuto).
 
 ## Instalación
 
@@ -76,6 +99,16 @@ Si el cliente no encuentra el comando, usa la ruta completa (`which osu-mcp`).
 ```bash
 osu-mcp analyze ~/Descargas/solo-replay-osu_3010441_7918862613.osr
 osu-mcp analyze replay.osr mapa.osu
+osu-mcp analyze lazer:f90a1994e769 --full
 ```
+
+## Desarrollo
+
+```bash
+uv venv --python 3.13 .venv && uv pip install --python .venv/bin/python -e '.[dev]'
+.venv/bin/pytest -q
+```
+
+`tests/test_regression.py` usa replays reales de `~/.local/share` y se salta si no existen.
 
 Los replays y mapas bajados quedan en `~/.local/share/osu-mcp/`.
