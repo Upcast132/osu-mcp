@@ -17,6 +17,9 @@ Server MCP para que Claude revise tu perfil, tus scores y tus replays de osu!sta
 | `osu_map_patterns` | Patrones del mapa por tramos; con un replay, misses y 100s por tipo de patrón | No |
 | `osu_compare_plays` | Compara 2+ plays del mismo mapa y lista las notas que fallas en la mayoría | Según el replay |
 | `osu_map_history` | Todos tus plays en un mapa: API + replays locales de lazer | Para la parte de la API |
+| `osu_session_report` | Resumen de tu sesión: plays, mapas nuevos y repetidos, cambio contra tu mejor anterior, patrones débiles | No (usa lazer) |
+| `osu_render_map` | Dibuja tramos del mapa con tus misses (SVG, y PNG con Pillow) | Según el replay |
+| `osu_find_practice` | Busca mapas rankeados para practicar un patrón, con la velocidad sugerida | Sí |
 
 Los replays se pueden pasar como ruta a un `.osr`, `lazer:<hash>` (de `osu_local_replays`) o `score:<id>`
 (se baja de la API).
@@ -51,6 +54,16 @@ Además aplica stacking, HR, EZ, Mirror, Difficulty Adjust y velocidad personali
 El análisis devuelve un resumen por defecto (UR, validación, cuartos, los 3 peores streams y los misses
 agrupados por tramo). Con `detail="full"` (o `osu-mcp analyze ... --full`) devuelve cada stream con sus
 bloques de 3 s y la lista de misses.
+
+### Dibujos y práctica
+
+`osu_render_map` escribe SVG (se abre en el navegador) en `~/.local/share/osu-mcp/renders/`. Para generar también
+PNG instala el extra: `uv tool install 'osu-mcp[render]'` (agrega Pillow).
+
+`osu_find_practice` busca en la API, baja los `.osu` candidatos y mide sus patrones; la primera vez puede tardar,
+por eso cada llamada se limita a ~40 s y devuelve resultados parciales (llámala otra vez para seguir; las
+mediciones quedan en caché). Con `comfort_bpm` sugiere la velocidad HT/DC para practicar sin pasarte de ese BPM.
+Los plays con RX, AP, AT o CN no se usan en las comparaciones de `osu_session_report`.
 
 ## Replays locales de lazer
 
