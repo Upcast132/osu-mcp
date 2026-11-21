@@ -47,6 +47,31 @@ def _err_color(err: float) -> str:
     return EARLY if err < 0 else LATE
 
 
+DIGIT_SCALE = 0.8  # los números de los círculos van al 80 % del tamaño del círculo (aproximación de lazer)
+
+
+def _track_color(skin, combo: int) -> tuple:
+    return skin.slider_track or tuple(int(c * 0.45) for c in skin.combo_color(combo))
+
+
+def _digits_ok(skin, panels) -> bool:
+    used = {ch for p in panels for it in p.items if it["type"] == "circle" for ch in it["label"]}
+    return skin is not None and all(ch in skin.sprites for ch in used)
+
+
+def _digit_layout(skin, label: str, r: float):
+    """→ [(dígito, x relativo al centro, escala)] centrado, con HitCircleOverlap entre dígitos."""
+    k = r / 64 * DIGIT_SCALE
+    ov = skin.overlap * k
+    widths = [skin.sprites[ch].w / skin.sprites[ch].scale_adjust * k for ch in label]
+    total = sum(widths) - ov * (len(label) - 1)
+    out, x = [], -total / 2
+    for ch, w in zip(label, widths):
+        out.append((ch, x, k / skin.sprites[ch].scale_adjust))
+        x += w - ov
+    return out
+
+
 def default_radius(bm: bmod.Beatmap) -> float:
     cs = bm.diff.get("CircleSize", 5)
     return 64 * (1 - 0.7 * (cs - 5) / 5) / 2 * 1.00041
@@ -116,6 +141,43 @@ def build_panels(bm: bmod.Beatmap, hit: list | None, centers_s: list, window_s: 
     return panels
 
 
+def _svg_defs(skin, panels, digits_ok: bool) -> list[str]:
+    import base64
+    keys = ["hitcircle", "hitcircleoverlay"] + ([str(i) for i in range(10) if str(i) in skin.sprites] if digits_ok else [])
+    ids = {"hitcircle": "hc", "hitcircleoverlay": "hco"}
+    out = ["<defs>"]
+    for k in keys:
+        sp = skin.sprites.get(k)
+        if sp is not None:
+            out.append(f'<image id="s-{ids.get(k, "d" + k)}" width="{sp.w}" height="{sp.h}" '
+                       f'href="data:image/png;base64,{base64.b64encode(sp.data).decode()}"/>')
+    colors = sorted({skin.combo_color(it["combo"]) for p in panels for it in p.items if it["type"] == "circle"})
+    for c in colors:
+        m = " ".join(f"{v:.4f}" for v in (c[0] / 255, 0, 0, 0, 0, 0, c[1] / 255, 0, 0, 0, 0, 0, c[2] / 255, 0, 0, 0, 0, 0, 1, 0))
+        out.append(f'<filter id="tint-{_hex(c)[1:]}" color-interpolation-filters="sRGB">'
+                   f'<feColorMatrix type="matrix" values="{m}"/></filter>')
+    out.append("</defs>")
+    return out
+
+
+def _svg_skin_circle(skin, it, digits_ok: bool) -> list[str]:
+    x, y, r = it["x"], it["y"], it["r"]
+    out = []
+    for key, sid, tint in (("hitcircle", "s-hc", True), ("hitcircleoverlay", "s-hco", False)):
+        sp = skin.sprites.get(key)
+        if sp is None:
+            continue
+        f = f' filter="url(#tint-{_hex(skin.combo_color(it["combo"]))[1:]})"' if tint else ""
+        out.append(f'<use href="#{sid}"{f} transform="translate({x:.1f},{y:.1f}) scale({r / 64 / sp.scale_adjust:.4f}) '
+                   f'translate({-sp.w / 2:.1f},{-sp.h / 2:.1f})"/>')
+    if digits_ok:
+        for ch, dx, k in _digit_layout(skin, it["label"], r):
+            sp = skin.sprites[ch]
+            out.append(f'<use href="#s-d{ch}" transform="translate({x + dx:.1f},{y:.1f}) scale({k:.4f}) '
+                       f'translate(0,{-sp.h / 2:.1f})"/>')
+    return out
+
+
 LEGEND = [("ring", OK, "300"), ("ring", WARN, "100 / 50"), ("ring", MISS, "miss"),
           ("text", EARLY, "temprano (-ms)"), ("text", LATE, "tarde (+ms)")]
 
@@ -126,11 +188,14 @@ def _grid(panels, columns, scale):
     return cols, rows, FIELD_W * scale, FIELD_H * scale + TITLE_H
 
 
-def to_svg(panels: list[Panel], columns: int = 2, scale: float = 1.0) -> str:
+def to_svg(panels: list[Panel], columns: int = 2, scale: float = 1.0, skin=None) -> str:
     cols, rows, pw, ph = _grid(panels, columns, scale)
     W, H = cols * pw, rows * ph + LEGEND_H
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W:.0f}" height="{H:.0f}" viewBox="0 0 {W:.0f} {H:.0f}" '
            'font-family="sans-serif">', '<rect width="100%" height="100%" fill="#ffffff"/>']
+    digits_ok = _digits_ok(skin, panels)
+    if skin is not None:
+        out += _svg_defs(skin, panels, digits_ok)
     for n, p in enumerate(panels):
         ox, oy = (n % cols) * pw, (n // cols) * ph
         out.append(f'<g transform="translate({ox:.1f},{oy:.1f})">')
@@ -144,6 +209,13 @@ def to_svg(panels: list[Panel], columns: int = 2, scale: float = 1.0) -> str:
                 style = ('stroke="%s" stroke-width="3" stroke-opacity="0.8"' % CURSOR if it.get("style") == "cursor"
                          else 'stroke="#888888" stroke-width="1.5" stroke-dasharray="5,4"')
                 out.append(f'<polyline points="{pts}" fill="none" {style}/>')
+            elif t == "path" and skin is not None:
+                pts = " ".join(f"{a:.1f},{b:.1f}" for a, b in it["pts"])
+                rr = it["width"] / 1.1
+                for color, width, op in ((skin.slider_border or (255, 255, 255), 2 * rr, 0.85),
+                                         (_track_color(skin, it["combo"]), 2 * rr * 0.84, 0.75)):
+                    out.append(f'<polyline points="{pts}" fill="none" stroke="{_hex(color)}" stroke-opacity="{op}" '
+                               f'stroke-width="{width:.1f}" stroke-linecap="round" stroke-linejoin="round"/>')
             elif t == "path":
                 pts = " ".join(f"{a:.1f},{b:.1f}" for a, b in it["pts"])
                 out.append(f'<polyline points="{pts}" fill="none" stroke="{_hex(it["color"])}" stroke-opacity="0.35" '
@@ -155,10 +227,17 @@ def to_svg(panels: list[Panel], columns: int = 2, scale: float = 1.0) -> str:
             else:
                 x, y, r = it["x"], it["y"], it["r"]
                 sw = 5 if it["stroke"] != OK else 1.5
-                out.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" fill="{_hex(it["color"])}" '
-                           f'fill-opacity="0.85" stroke="{it["stroke"]}" stroke-width="{sw}"/>')
-                out.append(f'<text x="{x:.1f}" y="{y + 6:.1f}" font-size="18" font-weight="bold" '
-                           f'fill="#ffffff" text-anchor="middle">{escape(it["label"])}</text>')
+                if skin is not None:
+                    out += _svg_skin_circle(skin, it, digits_ok)
+                    if it["stroke"] != OK:  # el resultado se marca encima de la skin
+                        out.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" fill="none" stroke="{it["stroke"]}" '
+                                   f'stroke-width="{sw}"/>')
+                else:
+                    out.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" fill="{_hex(it["color"])}" '
+                               f'fill-opacity="0.85" stroke="{it["stroke"]}" stroke-width="{sw}"/>')
+                if skin is None or not digits_ok:
+                    out.append(f'<text x="{x:.1f}" y="{y + 6:.1f}" font-size="18" font-weight="bold" '
+                               f'fill="#ffffff" text-anchor="middle">{escape(it["label"])}</text>')
                 if it.get("res") == "miss":
                     d = r * 0.55
                     out.append(f'<g class="miss-x" stroke="{MISS}" stroke-width="7" stroke-linecap="round">'
@@ -190,7 +269,7 @@ def _pil():
         return None
 
 
-def to_png(panels: list[Panel], path, columns: int = 2, scale: float = 0.8) -> bool:
+def to_png(panels: list[Panel], path, columns: int = 2, scale: float = 0.8, skin=None) -> bool:
     """Escribe un PNG con Pillow. Devuelve False (y no escribe nada) si Pillow no está instalado."""
     if _pil() is None:
         return False
@@ -214,6 +293,28 @@ def to_png(panels: list[Panel], path, columns: int = 2, scale: float = 0.8) -> b
     def rgb(hexcolor):
         return tuple(int(hexcolor[i:i + 2], 16) for i in (1, 3, 5))
 
+    import io
+    cache = {}
+
+    def sprite(key, size_k, tint=None):
+        """Sprite de la skin escalado a size_k px por px de textura, teñido (multiplicado) si hay color."""
+        ck = (key, round(size_k, 4), tint)
+        if ck not in cache:
+            sp = skin.sprites[key]
+            im = Image.open(io.BytesIO(sp.data)).convert("RGBA")
+            im = im.resize((max(1, round(sp.w * size_k)), max(1, round(sp.h * size_k))), Image.LANCZOS)
+            if tint:
+                r, g, b, a = im.split()
+                im = Image.merge("RGBA", (r.point(lambda v: v * tint[0] // 255), g.point(lambda v: v * tint[1] // 255),
+                                          b.point(lambda v: v * tint[2] // 255), a))
+            cache[ck] = im
+        return cache[ck]
+
+    def put_sprite(im, cx, cy):
+        img.paste(im, (round(cx - im.width / 2), round(cy - im.height / 2)), im)
+
+    digits_ok = _digits_ok(skin, panels)
+
     for n, p in enumerate(panels):
         ox, oy = (n % cols) * pw, (n // cols) * ph
         d.rectangle([ox + 2, oy + 2, ox + pw - 3, oy + ph - 3], fill=(250, 250, 250), outline=(187, 187, 187))
@@ -228,9 +329,13 @@ def to_png(panels: list[Panel], path, columns: int = 2, scale: float = 0.8) -> b
                     d.line(xy, fill=(136, 136, 136, 200), width=1)
             elif t == "path":
                 xy = [pt(ox, oy, a, b) for a, b in it["pts"]]
-                mask = Image.new("L", img.size, 0)  # una sola pasada opaca; sin rayas por superposición
-                ImageDraw.Draw(mask).line(xy, fill=255, width=max(2, int(it["width"] * scale)), joint="curve")
-                img.paste(it["color"], mask=mask.point(lambda v: v * 90 // 255))
+                layers = ([(skin.slider_border or (255, 255, 255), it["width"] / 1.1 * 2, 217),
+                           (_track_color(skin, it["combo"]), it["width"] / 1.1 * 2 * 0.84, 191)]
+                          if skin is not None else [(it["color"], it["width"], 90)])
+                for color, width, alpha in layers:
+                    mask = Image.new("L", img.size, 0)  # una sola pasada opaca; sin rayas por superposición
+                    ImageDraw.Draw(mask).line(xy, fill=255, width=max(2, int(width * scale)), joint="curve")
+                    img.paste(color, mask=mask.point(lambda v, a=alpha: v * a // 255))
             elif t == "gap":
                 cx, cy = pt(ox, oy, it["x"], it["y"])
                 d.text((cx, cy), it["text"], fill=(102, 102, 102), font=f_gap, anchor="mm", stroke_width=2,
@@ -238,9 +343,23 @@ def to_png(panels: list[Panel], path, columns: int = 2, scale: float = 0.8) -> b
             else:
                 cx, cy = pt(ox, oy, it["x"], it["y"])
                 r = it["r"] * scale
-                d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=it["color"] + (215,), outline=rgb(it["stroke"]),
-                          width=3 if it["stroke"] != OK else 1)
-                d.text((cx, cy), it["label"], fill=(255, 255, 255), font=f_num, anchor="mm")
+                if skin is not None:
+                    tint = skin.combo_color(it["combo"])
+                    for key, tinted in (("hitcircle", True), ("hitcircleoverlay", False)):
+                        if key in skin.sprites:
+                            sp = skin.sprites[key]
+                            put_sprite(sprite(key, it["r"] / 64 / sp.scale_adjust * scale, tint if tinted else None), cx, cy)
+                    if digits_ok:
+                        for ch, dx, k in _digit_layout(skin, it["label"], it["r"]):
+                            im = sprite(ch, k * scale)
+                            img.paste(im, (round(cx + dx * scale), round(cy - im.height / 2)), im)
+                    if it["stroke"] != OK:
+                        d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=rgb(it["stroke"]), width=3)
+                else:
+                    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=it["color"] + (215,), outline=rgb(it["stroke"]),
+                              width=3 if it["stroke"] != OK else 1)
+                if skin is None or not digits_ok:
+                    d.text((cx, cy), it["label"], fill=(255, 255, 255), font=f_num, anchor="mm")
                 if it.get("res") == "miss":
                     k = r * 0.55
                     for a, b in (((-k, -k), (k, k)), ((-k, k), (k, -k))):

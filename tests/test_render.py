@@ -97,3 +97,56 @@ def test_svg_marks_misses_errors_and_legend(bm):
     assert "+40" in texts and "-12" in texts  # error de timing bajo la nota
     assert len(root.findall(".//s:g[@class='miss-x']", ns)) == 1
     assert any("miss" == (t or "") for t in texts) and any("tarde" in (t or "") for t in texts)  # leyenda
+
+
+# ---------------- con skin ----------------
+from factories import make_osk, png  # noqa: E402
+
+from osu_mcp.skin import load_skin  # noqa: E402
+
+SKIN_INI = "[Colours]\nCombo1: 10,20,30\nCombo2: 200,100,50\nSliderBorder: 250,250,250\n[Fonts]\nHitCircleOverlap: 4\n"
+
+
+def skin(tmp_path, digits=True):
+    files = {"hitcircle.png": png(128, 128), "hitcircleoverlay.png": png(128, 128, (255, 255, 255, 0)),
+             "approachcircle.png": png(128, 128)}
+    if digits:
+        files.update({f"default-{i}.png": png(20, 30) for i in range(10)})
+    return load_skin(make_osk(tmp_path / "S.osk", files, SKIN_INI))
+
+
+def test_svg_uses_skin_sprites_tint_and_scale(bm, tmp_path):
+    s = skin(tmp_path)
+    hit = _hit_err(bm, {1: ("miss", None)})
+    panels = render.build_panels(bm, hit, [0.4], window_s=0.7, radius=36)  # objetos 1 a 4: combo 0 (los 4)
+    svg = render.to_svg(panels, columns=1, skin=s)
+    root = ET.fromstring(svg)
+    ns = {"s": "http://www.w3.org/2000/svg", "x": "http://www.w3.org/1999/xlink"}
+    imgs = root.findall(".//s:defs/s:image", ns)
+    assert {i.get("id") for i in imgs} >= {"s-hc", "s-hco", "s-d1", "s-d2", "s-d3", "s-d4"}
+    assert all(i.get("href", "").startswith("data:image/png;base64,") for i in imgs)
+    filters = root.findall(".//s:filter", ns)
+    assert [f.get("id") for f in filters] == ["tint-0a141e"]  # color de combo 0 de la skin: (10,20,30)
+    assert len(root.findall(".//s:use[@filter]", ns)) == 4  # un hitcircle teñido por nota
+    assert "scale(0.5625)" in svg  # 36/64 px de radio, sprite 1x
+    assert len(root.findall(".//s:g[@class='miss-x']", ns)) == 1  # el resultado se sigue marcando encima
+
+
+def test_svg_skin_without_digits_falls_back_to_text(bm, tmp_path):
+    s = skin(tmp_path, digits=False)
+    svg = render.to_svg(render.build_panels(bm, None, [0.4], window_s=0.7, radius=36), columns=1, skin=s)
+    root = ET.fromstring(svg)
+    ns = {"s": "http://www.w3.org/2000/svg"}
+    assert "s-d1" not in svg and "1" in [t.text for t in root.findall(".//s:text", ns)]
+
+
+def test_png_with_skin_tints_the_hitcircle(tmp_path):
+    pytest.importorskip("PIL")
+    from PIL import Image
+    p = tmp_path / "one.osu"
+    p.write_bytes(make_osu([(256, 192, 0)]))
+    panels = render.build_panels(load_map(p), None, [0.0], window_s=1.0, radius=36)
+    out = tmp_path / "s.png"
+    assert render.to_png(panels, out, columns=1, scale=1.0, skin=skin(tmp_path)) is True
+    px = Image.open(out).convert("RGB").getpixel((int(256 + render.MARGIN - 18), int(render.TITLE_H + 192 + render.MARGIN - 18)))
+    assert px == (10, 20, 30)  # hitcircle blanco × color de combo 0
