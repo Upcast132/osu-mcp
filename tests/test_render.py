@@ -126,8 +126,10 @@ def test_svg_uses_skin_sprites_tint_and_scale(bm, tmp_path):
     assert {i.get("id") for i in imgs} >= {"s-hc", "s-hco", "s-d1", "s-d2", "s-d3", "s-d4"}
     assert all(i.get("href", "").startswith("data:image/png;base64,") for i in imgs)
     filters = root.findall(".//s:filter", ns)
-    assert [f.get("id") for f in filters] == ["tint-0a141e"]  # color de combo 0 de la skin: (10,20,30)
-    assert len(root.findall(".//s:use[@filter]", ns)) == 4  # un hitcircle teñido por nota
+    assert [f.get("id") for f in filters] == ["tint-000000", "tint-0a141e"]  # contorno negro y combo 0 (10,20,30)
+    tinted = [u for u in root.findall(".//s:use[@filter]", ns) if u.get("class") != "dshadow"]
+    assert len(tinted) == 4  # un hitcircle teñido por nota (los contornos de los dígitos llevan class=dshadow)
+    assert len(root.findall(".//s:use[@class='dshadow']", ns)) == 4 * 4  # 4 dígitos × 4 copias oscuras de contorno
     assert "scale(0.5625)" in svg  # 36/64 px de radio, sprite 1x
     assert len(root.findall(".//s:g[@class='miss-x']", ns)) == 1  # el resultado se sigue marcando encima
 
@@ -150,3 +152,20 @@ def test_png_with_skin_tints_the_hitcircle(tmp_path):
     assert render.to_png(panels, out, columns=1, scale=1.0, skin=skin(tmp_path)) is True
     px = Image.open(out).convert("RGB").getpixel((int(256 + render.MARGIN - 18), int(render.TITLE_H + 192 + render.MARGIN - 18)))
     assert px == (10, 20, 30)  # hitcircle blanco × color de combo 0
+
+
+def test_dense_sections_show_error_only_on_non_300_and_no_gap_labels(tmp_path):
+    p = tmp_path / "d.osu"
+    p.write_bytes(make_osu([(100 + 10 * i, 100, 125 * i) for i in range(10)]))
+    b = load_map(p)
+    hit = [dict(top=i, t=o.t, x=o.x, y=o.y, res="100" if i == 4 else "300", err=40.0 if i == 4 else 5.0)
+           for i, o in enumerate(b.objects)]
+    (panel,) = render.build_panels(b, hit, [0.5], window_s=1.5, radius=36)
+    shown = [c["label"] for c in panel.items if c["type"] == "circle" and c["show_err"]]
+    assert shown == ["5"]  # 10 notas (> 8): solo la que no fue 300
+    assert not [i for i in panel.items if i["type"] == "gap"]  # más de 8 notas: sin tiempos entre notas
+
+
+def test_png_title_avoids_glyphs_the_default_font_lacks(bm, tmp_path):
+    pytest.importorskip("PIL")
+    assert render.png_text("8×100 · stream") == "8x100 · stream"

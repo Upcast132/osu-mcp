@@ -17,7 +17,9 @@ MARGIN = 40
 FIELD_W, FIELD_H = 512 + 2 * MARGIN, 384 + 2 * MARGIN
 TITLE_H = 36
 LEGEND_H = 34
-MAX_GAP_LABELS = 12  # más notas que esto en un tramo: sin tiempos entre notas (se pisarían)
+MAX_GAP_LABELS = 8   # más notas que esto en un tramo: sin tiempos entre notas (se pisarían)
+DENSE_NOTES = 8      # más notas que esto: el error de timing solo se muestra en las notas que no fueron 300
+OUTLINE_PX = 1.5     # contorno oscuro de los dígitos de la skin (los blancos no se ven sobre círculos pastel)
 OK, WARN, MISS = "#222222", "#e69500", "#d40000"
 EARLY, LATE = "#2a6fdb", "#d4660a"
 CURSOR = "#2a6fdb"
@@ -50,8 +52,13 @@ def _err_color(err: float) -> str:
 DIGIT_SCALE = 0.8  # los números de los círculos van al 80 % del tamaño del círculo (aproximación de lazer)
 
 
+def png_text(text: str) -> str:
+    """La fuente por defecto de Pillow no trae ×: se dibuja como x."""
+    return text.replace("×", "x")
+
+
 def _track_color(skin, combo: int) -> tuple:
-    return skin.slider_track or tuple(int(c * 0.45) for c in skin.combo_color(combo))
+    return skin.slider_track or skin.combo_color(combo)  # sin oscurecer: así se leen las notas que hay debajo
 
 
 def _digits_ok(skin, panels) -> bool:
@@ -119,7 +126,8 @@ def build_panels(bm: bmod.Beatmap, hit: list | None, centers_s: list, window_s: 
                 results[res] += 1
             stroke = MISS if res == "miss" else WARN if res in ("100", "50") else OK
             p.items.append(dict(type="circle", x=x, y=y, r=radius, color=col, stroke=stroke, label=str(k + 1),
-                                res=res, err=h.get("err") if h else None, combo=o.combo))
+                                res=res, err=h.get("err") if h else None, combo=o.combo,
+                                show_err=n <= DENSE_NOTES or res in ("100", "50")))
             pts.append((x, y))
         if len(pts) > 1:
             p.items.insert(0, dict(type="line", pts=pts, style="order"))
@@ -156,6 +164,10 @@ def _svg_defs(skin, panels, digits_ok: bool) -> list[str]:
         m = " ".join(f"{v:.4f}" for v in (c[0] / 255, 0, 0, 0, 0, 0, c[1] / 255, 0, 0, 0, 0, 0, c[2] / 255, 0, 0, 0, 0, 0, 1, 0))
         out.append(f'<filter id="tint-{_hex(c)[1:]}" color-interpolation-filters="sRGB">'
                    f'<feColorMatrix type="matrix" values="{m}"/></filter>')
+    if digits_ok:  # filtro negro para el contorno de los dígitos
+        out.insert(1 + sum(1 for o in out if o.startswith("<image")), '<filter id="tint-000000" '
+                   'color-interpolation-filters="sRGB"><feColorMatrix type="matrix" '
+                   'values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0"/></filter>')
     out.append("</defs>")
     return out
 
@@ -173,6 +185,11 @@ def _svg_skin_circle(skin, it, digits_ok: bool) -> list[str]:
     if digits_ok:
         for ch, dx, k in _digit_layout(skin, it["label"], r):
             sp = skin.sprites[ch]
+            for ox, oy in ((-OUTLINE_PX, -OUTLINE_PX), (OUTLINE_PX, -OUTLINE_PX), (-OUTLINE_PX, OUTLINE_PX),
+                           (OUTLINE_PX, OUTLINE_PX)):
+                out.append(f'<use class="dshadow" href="#s-d{ch}" filter="url(#tint-000000)" '
+                           f'transform="translate({x + dx + ox:.1f},{y + oy:.1f}) scale({k:.4f}) '
+                           f'translate(0,{-sp.h / 2:.1f})"/>')
             out.append(f'<use href="#s-d{ch}" transform="translate({x + dx:.1f},{y:.1f}) scale({k:.4f}) '
                        f'translate(0,{-sp.h / 2:.1f})"/>')
     return out
@@ -213,7 +230,7 @@ def to_svg(panels: list[Panel], columns: int = 2, scale: float = 1.0, skin=None)
                 pts = " ".join(f"{a:.1f},{b:.1f}" for a, b in it["pts"])
                 rr = it["width"] / 1.1
                 for color, width, op in ((skin.slider_border or (255, 255, 255), 2 * rr, 0.85),
-                                         (_track_color(skin, it["combo"]), 2 * rr * 0.84, 0.75)):
+                                         (_track_color(skin, it["combo"]), 2 * rr * 0.84, 0.5)):
                     out.append(f'<polyline points="{pts}" fill="none" stroke="{_hex(color)}" stroke-opacity="{op}" '
                                f'stroke-width="{width:.1f}" stroke-linecap="round" stroke-linejoin="round"/>')
             elif t == "path":
@@ -243,7 +260,7 @@ def to_svg(panels: list[Panel], columns: int = 2, scale: float = 1.0, skin=None)
                     out.append(f'<g class="miss-x" stroke="{MISS}" stroke-width="7" stroke-linecap="round">'
                                f'<line x1="{x - d:.1f}" y1="{y - d:.1f}" x2="{x + d:.1f}" y2="{y + d:.1f}"/>'
                                f'<line x1="{x - d:.1f}" y1="{y + d:.1f}" x2="{x + d:.1f}" y2="{y - d:.1f}"/></g>')
-                elif it.get("err") is not None:
+                elif it.get("err") is not None and it.get("show_err", True):
                     out.append(f'<text x="{x:.1f}" y="{y + r + 20:.1f}" font-size="17" font-weight="bold" '
                                f'fill="{_err_color(it["err"])}" text-anchor="middle" stroke="#fafafa" '
                                f'stroke-width="3" paint-order="stroke">{it["err"]:+.0f}</text>')
@@ -318,7 +335,7 @@ def to_png(panels: list[Panel], path, columns: int = 2, scale: float = 0.8, skin
     for n, p in enumerate(panels):
         ox, oy = (n % cols) * pw, (n // cols) * ph
         d.rectangle([ox + 2, oy + 2, ox + pw - 3, oy + ph - 3], fill=(250, 250, 250), outline=(187, 187, 187))
-        d.text((ox + 12, oy + 10), p.title, fill=(34, 34, 34), font=f_title)
+        d.text((ox + 12, oy + 10), png_text(p.title), fill=(34, 34, 34), font=f_title)
         for it in p.items:
             t = it["type"]
             if t == "line":
@@ -330,11 +347,16 @@ def to_png(panels: list[Panel], path, columns: int = 2, scale: float = 0.8, skin
             elif t == "path":
                 xy = [pt(ox, oy, a, b) for a, b in it["pts"]]
                 layers = ([(skin.slider_border or (255, 255, 255), it["width"] / 1.1 * 2, 217),
-                           (_track_color(skin, it["combo"]), it["width"] / 1.1 * 2 * 0.84, 191)]
+                           (_track_color(skin, it["combo"]), it["width"] / 1.1 * 2 * 0.84, 128)]
                           if skin is not None else [(it["color"], it["width"], 90)])
                 for color, width, alpha in layers:
-                    mask = Image.new("L", img.size, 0)  # una sola pasada opaca; sin rayas por superposición
-                    ImageDraw.Draw(mask).line(xy, fill=255, width=max(2, int(width * scale)), joint="curve")
+                    mask = Image.new("L", img.size, 0)  # discos a lo largo del camino: cuerpo suave, sin peine
+                    md, rad = ImageDraw.Draw(mask), max(1.0, width * scale / 2)
+                    for (x0, y0), (x1, y1) in zip(xy, xy[1:]):
+                        steps = max(1, int(((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5 / max(1.0, rad / 3)))
+                        for q in range(steps + 1):
+                            cx2, cy2 = x0 + (x1 - x0) * q / steps, y0 + (y1 - y0) * q / steps
+                            md.ellipse([cx2 - rad, cy2 - rad, cx2 + rad, cy2 + rad], fill=255)
                     img.paste(color, mask=mask.point(lambda v, a=alpha: v * a // 255))
             elif t == "gap":
                 cx, cy = pt(ox, oy, it["x"], it["y"])
@@ -351,8 +373,11 @@ def to_png(panels: list[Panel], path, columns: int = 2, scale: float = 0.8, skin
                             put_sprite(sprite(key, it["r"] / 64 / sp.scale_adjust * scale, tint if tinted else None), cx, cy)
                     if digits_ok:
                         for ch, dx, k in _digit_layout(skin, it["label"], it["r"]):
-                            im = sprite(ch, k * scale)
-                            img.paste(im, (round(cx + dx * scale), round(cy - im.height / 2)), im)
+                            im, shadow = sprite(ch, k * scale), sprite(ch, k * scale, (0, 0, 0))
+                            px, py = round(cx + dx * scale), round(cy - im.height / 2)
+                            for ox2, oy2 in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+                                img.paste(shadow, (px + ox2, py + oy2), shadow)
+                            img.paste(im, (px, py), im)
                     if it["stroke"] != OK:
                         d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=rgb(it["stroke"]), width=3)
                 else:
@@ -364,7 +389,7 @@ def to_png(panels: list[Panel], path, columns: int = 2, scale: float = 0.8, skin
                     k = r * 0.55
                     for a, b in (((-k, -k), (k, k)), ((-k, k), (k, -k))):
                         d.line([(cx + a[0], cy + a[1]), (cx + b[0], cy + b[1])], fill=rgb(MISS), width=5)
-                elif it.get("err") is not None:
+                elif it.get("err") is not None and it.get("show_err", True):
                     d.text((cx, cy + r + 12), f"{it['err']:+.0f}", fill=rgb(_err_color(it["err"])), font=f_err,
                            anchor="mm", stroke_width=2, stroke_fill=(250, 250, 250))
     x, y = 14, rows * ph + 17
