@@ -1,10 +1,16 @@
 """Reporte de una sesión de juego: qué se jugó, cómo cambió cada mapa repetido y qué patrones fallan más."""
 from __future__ import annotations
 
+import re
 import statistics
 
+ASSISTED = {"RX", "AP", "AT", "CN"}  # Relax, Autopilot, Auto, Cinema: no son comparables con jugar a mano
 VERDICT_TOLERANCE = 2  # misses de diferencia que aún cuentan como "igual"
 MAX_MAPS = 10
+
+
+def _assisted(row: dict) -> bool:
+    return bool(ASSISTED & set(re.findall(r"[A-Z]{2}", re.sub(r"\([^)]*\)", "", row.get("mods") or ""))))
 
 
 def _is_pass(row: dict) -> bool:
@@ -29,7 +35,8 @@ def _median(values: list) -> float | None:
 
 def session_report(index, analyze_play, since: str, player: str | None = None, max_plays: int = 25) -> dict:
     """since: fecha ISO UTC (ya resuelta). analyze_play(row) → {ur_real, mean_error_ms, by_pattern}."""
-    today = index.replays(since=since, player=player, limit=1000)
+    everything = index.replays(since=since, player=player, limit=1000)
+    today = [r for r in everything if not _assisted(r)]
     groups: dict = {}
     for r in today:
         groups.setdefault(r["beatmap_id"] if r["beatmap_id"] is not None else r["beatmap_md5"], []).append(r)
@@ -40,7 +47,7 @@ def session_report(index, analyze_play, since: str, player: str | None = None, m
         if rows[0]["beatmap_id"] is not None:
             md5s |= {m["md5"] for m in index.find_maps(beatmap_id=rows[0]["beatmap_id"])}
         prior = [r for r in index.replays(md5s=sorted(md5s), player=player, limit=500)
-                 if r["played_at"] < since and _is_pass(r)]
+                 if r["played_at"] < since and _is_pass(r) and not _assisted(r)]
         passes = [r for r in rows if _is_pass(r)]
         plan.append((key, rows, _best(passes), _best(prior), next((r["map"] for r in rows if r["map"]), str(key))))
 
@@ -92,7 +99,8 @@ def session_report(index, analyze_play, since: str, player: str | None = None, m
     passes_n = sum(_is_pass(r) for r in today)
     times = sorted(r["played_at"] for r in today)
     return dict(
-        totals=dict(plays=len(today), passes=passes_n, fails=len(today) - passes_n, maps=len(groups),
+        totals=dict(plays=len(today), passes=passes_n, fails=len(today) - passes_n, assisted=len(everything) - len(today),
+                    maps=len(groups),
                     new_maps=new_maps, repeated_maps=len(groups) - new_maps,
                     first=times[0] if times else None, last=times[-1] if times else None),
         maps=maps[:MAX_MAPS],
