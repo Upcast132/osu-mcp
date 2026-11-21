@@ -60,3 +60,27 @@ def make_osu(objects, beat=500.0, sv=1.4, new_combo=(), skip=None) -> bytes:
         else:
             lines.append(f"{x},{y},{t},{1 | flag},0,0:0:0:0:")
     return ("\r\n".join(lines) + "\r\n").encode()
+
+
+def png(w=4, h=4, rgba=(255, 255, 255, 255)) -> bytes:
+    """PNG mínimo válido de un solo color (sin Pillow)."""
+    import struct
+    import zlib
+
+    def chunk(kind, data):
+        c = kind + data
+        return struct.pack(">I", len(data)) + c + struct.pack(">I", zlib.crc32(c) & 0xFFFFFFFF)
+    raw = b"".join(b"\x00" + bytes(rgba) * w for _ in range(h))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+def make_osk(path, files: dict, ini: str | None = None):
+    """Escribe un .osk (zip) con los archivos dados ({'Hitcircle.png': bytes, ...}) y un skin.ini opcional."""
+    import zipfile
+    with zipfile.ZipFile(path, "w") as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+        if ini is not None:
+            z.writestr("skin.ini", ini.encode("utf-8-sig"))
+    return path
