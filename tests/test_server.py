@@ -49,3 +49,23 @@ def test_score_refs_download_from_api(monkeypatch, tmp_path):
             return p
     monkeypatch.setattr(server, "client", lambda: C())
     assert server._replay_path("score:42") == p
+
+
+def test_render_requires_input():
+    assert "error" in server.osu_render_map()
+    assert "at" in server.osu_render_map(beatmap="123")["error"]
+
+
+def test_render_writes_files(monkeypatch, tmp_path):
+    from factories import make_osu
+    p = tmp_path / "m.osu"
+    p.write_bytes(make_osu([(100, 100, 0), (160, 100, 125), (220, 100, 250)]))
+    monkeypatch.setattr(server, "RENDER_DIR", tmp_path / "out")
+    monkeypatch.setattr(server, "_beatmap_path", lambda b: p)
+    out = server.osu_render_map(beatmap="1", at=[0.1])
+    assert out["files"]["svg"].endswith(".svg") and open(out["files"]["svg"]).read().startswith("<svg")
+    assert out["panels"][0]["notes"] == 3
+
+
+def test_practice_rejects_bad_pattern():
+    assert "Patrón desconocido" in server.osu_find_practice(pattern="nada")["error"]

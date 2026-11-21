@@ -3,15 +3,20 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .analysis import analyze, judge, mods_str
-from .api import OsuClient, OsuError
+from .analysis import analyze, analyze_judged, cluster_misses, judge, mods_str
+from .api import DATA_DIR, OsuClient, OsuError
 from .compare import compare_plays
 from .history import map_history
 from .lazer import LazerError, parse_since
 from .lazer import LazerIndex as LazerIndexCls
 from .maps import find_beatmap
 from .osr import ReplayFile, read_replay
-from .patterns import load_map, pattern_report
+import hashlib
+
+from .patterns import PATTERNS, by_pattern, classify, load_map, note_features, pattern_report
+from .practice import PracticeCache, find_practice
+from .render import build_panels, to_png, to_svg
+from .session import session_report
 
 try:  # mcp >= 2
     from mcp.server.mcpserver import MCPServer as _Server
@@ -20,6 +25,7 @@ except ImportError:  # mcp 1.x
 
 LazerIndex = LazerIndexCls  # punto de inyección para tests
 MAX_NEW_IN_TOOL = 3000  # más archivos nuevos que esto: la tool no indexa, pide `osu-mcp index`
+RENDER_DIR = DATA_DIR / "renders"
 
 mcp = _Server(
     "osu",
@@ -33,7 +39,9 @@ mcp = _Server(
         "según los mods (ver 'rules'); revisa 'validation' y 'warnings' antes de confiar en los misses. "
         "tremor_px solo sirve para comparar entre cuartos o partidas. "
         "Para saber qué tipo de patrón le cuesta al jugador usa osu_map_patterns(replay=...); para ver progreso en "
-        "un mapa usa osu_map_history y luego osu_compare_plays con sus refs ('lazer:<id>' o 'score:<id>')."
+        "un mapa usa osu_map_history y luego osu_compare_plays con sus refs ('lazer:<id>' o 'score:<id>'). "
+        "osu_session_report resume una sesión, osu_render_map dibuja tramos (SVG/PNG) y osu_find_practice busca "
+        "mapas para practicar un patrón."
     ),
 )
 _client: OsuClient | None = None
@@ -227,6 +235,18 @@ def osu_replay_info(replay: str) -> dict:
     return out
 
 
+def _beatmap_path(b: str) -> Path:
+    b = b.strip()
+    return client().download_osu(int(b)) if b.isdigit() else find_beatmap(b.lower(), "", client(), _index_if_any())
+
+
+def _client_or_none():
+    try:
+        return client()
+    except Exception:  # noqa: BLE001
+        return None
+
+
 @mcp.tool()
 def osu_map_patterns(beatmap: str | None = None, replay: str | None = None, detail: str = "summary") -> dict:
     """Patrones del mapa (streams, entradas salto→stream, zigzag, saltos, pilas, cadenas de sliders) por tramos
@@ -243,9 +263,7 @@ def osu_map_patterns(beatmap: str | None = None, replay: str | None = None, deta
             return out
         if not beatmap:
             raise ValueError("Pasa beatmap (id o md5) o replay.")
-        b = beatmap.strip()
-        path = client().download_osu(int(b)) if b.isdigit() else find_beatmap(b.lower(), "", client(), _index_if_any())
-        bm = load_map(path)
+        bm = load_map(_beatmap_path(beatmap))
         return dict(beatmap=f"{bm.title} [{bm.version}]", **pattern_report(bm, None, detail))
     except Exception as e:  # noqa: BLE001
         return _err(e)
@@ -271,6 +289,111 @@ def osu_map_history(beatmap: str, limit: int = 30) -> dict:
     lazer (fails, graveyard, velocidades distintas), de más nuevo a más viejo, con refs para analizar o comparar."""
     try:
         return map_history(beatmap, client(), _index_if_any(), max(1, min(limit, 200)), player=_my_name())
+    except Exception as e:  # noqa: BLE001
+        return _err(e)
+
+
+@mcp.tool()
+def osu_render_map(replay: str | None = None, beatmap: str | None = None, at: list[float] | None = None,
+                   window_s: float = 1.5, cursor: bool = False) -> dict:
+    """Dibuja tramos del mapa (SVG, y PNG si Pillow está instalado: pip install 'osu-mcp[render]'). Notas
+    numeradas, sliders, misses en rojo y 100/50 en ámbar. Con replay (ruta, 'lazer:<id>' o 'score:<id>') y sin
+    'at', dibuja los 6 tramos con más misses; sin replay 'at' (segundos) es obligatorio. cursor=True agrega la
+    trayectoria del cursor. Devuelve las rutas de los archivos y un resumen de cada tramo."""
+    try:
+        if not replay and not beatmap:
+            raise ValueError("Pasa replay o beatmap.")
+        if not replay and not at:
+            raise ValueError("Pasa 'at' (lista de tiempos en segundos) para dibujar un mapa sin replay.")
+        window_s = max(0.3, min(float(window_s), 4.0))
+        if replay:
+            rp = _replay_path(replay)
+            j = judge(rp, _map_for(rp))
+            bm, hit, radius, frames = j.bm, j.hit, j.windows["radius"], j.frames
+            centers = list(at or [c["start_s"] for c in sorted(
+                cluster_misses([h["t"] / 1000 for h in hit if h["res"] == "miss"], top=6), key=lambda c: -c["count"])])
+            if not centers:
+                raise ValueError("El replay no tiene misses; pasa 'at' con los tiempos que quieres ver.")
+            key = f"{replay}"
+        else:
+            bm, hit, radius, frames = load_map(_beatmap_path(beatmap)), None, None, None
+            centers, key = list(at), f"{beatmap}"
+        centers = [float(c) for c in centers][:12]
+        panels = build_panels(bm, hit, centers, window_s, radius, frames, cursor and frames is not None)
+        name = hashlib.md5(f"{key}|{centers}|{window_s}|{cursor}".encode()).hexdigest()[:12]
+        svg = RENDER_DIR / f"{name}.svg"
+        svg.parent.mkdir(parents=True, exist_ok=True)
+        svg.write_text(to_svg(panels))
+        png = svg.with_suffix(".png")
+        has_png = to_png(panels, png)
+        out = dict(files=dict(svg=str(svg), png=str(png) if has_png else None), panels=[p.summary for p in panels])
+        if not has_png:
+            out["note"] = "Sin PNG: instala Pillow con pip install 'osu-mcp[render]'. El SVG se abre en el navegador."
+        return out
+    except Exception as e:  # noqa: BLE001
+        return _err(e)
+
+
+@mcp.tool()
+def osu_session_report(since: str = "24h", max_plays: int = 25) -> dict:
+    """Reporte de tu sesión (por defecto las últimas 24 h) con tus replays locales de lazer: plays, pases y
+    fails, mapas nuevos y repetidos, cambio de cada mapa repetido contra tu mejor anterior (precisión, misses,
+    UR real, error medio), sesgo medio de timing y los patrones donde más fallas. Analiza hasta max_plays."""
+    try:
+        idx = LazerIndex()
+        idx.ensure()
+        note = None
+        try:
+            idx.update(max_new=MAX_NEW_IN_TOOL)
+        except LazerError as e:
+            note = f"{e} El reporte usa solo lo ya indexado."
+        c = _client_or_none()
+
+        def analyze_play(row: dict) -> dict:
+            rp = idx.replay_path(row["id"])
+            j = judge(rp, find_beatmap(row["beatmap_md5"], "", c, idx))
+            s = analyze_judged(j, detail="summary")
+            feats = note_features(j.bm)
+            bp = by_pattern(feats, classify(feats), j.hit)
+            return dict(ur_real=round(s["ur"] / j.rules["rate"], 1) if s["ur"] else None,
+                        mean_error_ms=s["mean_error_ms"],
+                        by_pattern={k: dict(notes=v["notes"], misses=v["misses"]) for k, v in bp.items()})
+
+        out = session_report(idx, analyze_play, parse_since(since or "24h"), _my_name(), max(1, min(max_plays, 60)))
+        if note:
+            out["note"] = note
+        return out
+    except Exception as e:  # noqa: BLE001
+        return _err(e)
+
+
+@mcp.tool()
+def osu_find_practice(pattern: str = "stream", stars_min: float = 4.0, stars_max: float = 5.5,
+                      bpm_min: float | None = None, bpm_max: float | None = None,
+                      comfort_bpm: float | None = None, limit: int = 8) -> dict:
+    """Busca mapas rankeados para practicar un patrón (stream, zigzag_stream, jump_to_stream, jump, slider_chain,
+    burst, stack), midiendo sus notas reales, y los ordena por qué parte del mapa es ese patrón. Excluye lo que
+    ya jugaste. Con comfort_bpm (el BPM de stream que ya dominas) sugiere la velocidad HT/DC para practicarlo.
+    La primera búsqueda descarga unos 80 mapas y puede tardar; después usa caché."""
+    try:
+        if pattern not in PATTERNS:
+            raise ValueError(f"Patrón desconocido: {pattern!r}. Opciones: {', '.join(PATTERNS)}")
+        c = client()
+        ids, checksums = set(), set()
+        try:
+            uid = c.user(None)["id"]
+            ids |= {s["beatmap"]["id"] for s in c.scores(uid, "best", 100, True, "osu")}
+            ids |= {s["beatmap"]["id"] for s in c.scores(uid, "recent", 100, True, "osu")}
+        except OsuError:
+            pass
+        idx = _index_if_any()
+        if idx is not None:
+            for r in idx.replays(limit=5000):
+                checksums.add(r["beatmap_md5"])
+                if r["beatmap_id"] is not None:
+                    ids.add(r["beatmap_id"])
+        return find_practice(c, pattern, (stars_min, stars_max), (bpm_min, bpm_max), comfort_bpm,
+                             max(1, min(limit, 30)), checksums, ids, PracticeCache())
     except Exception as e:  # noqa: BLE001
         return _err(e)
 
