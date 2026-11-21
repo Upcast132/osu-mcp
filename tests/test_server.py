@@ -1,3 +1,4 @@
+import pytest
 from factories import build_osr
 
 from osu_mcp import server
@@ -69,3 +70,30 @@ def test_render_writes_files(monkeypatch, tmp_path):
 
 def test_practice_rejects_bad_pattern():
     assert "Patrón desconocido" in server.osu_find_practice(pattern="nada")["error"]
+
+
+@pytest.fixture(autouse=True)
+def no_default_skin(monkeypatch):
+    monkeypatch.setattr(server, "default_skin_spec", lambda: None)  # que los tests no lean tu skin real
+
+
+def _render_setup(monkeypatch, tmp_path):
+    from factories import make_osu
+    p = tmp_path / "m.osu"
+    p.write_bytes(make_osu([(100, 100, 0), (160, 100, 125), (220, 100, 250)]))
+    monkeypatch.setattr(server, "RENDER_DIR", tmp_path / "out")
+    monkeypatch.setattr(server, "_beatmap_path", lambda b: p)
+
+
+def test_render_with_skin_embeds_sprites(monkeypatch, tmp_path):
+    from factories import make_osk, png
+    _render_setup(monkeypatch, tmp_path)
+    make_osk(tmp_path / "Mi Skin.osk", {"hitcircle.png": png(128, 128)}, None)
+    out = server.osu_render_map(beatmap="1", at=[0.1], skin=str(tmp_path / "Mi Skin.osk"))
+    assert out["skin"] == "Mi Skin" and "<image" in open(out["files"]["svg"]).read()
+
+
+def test_render_falls_back_when_skin_is_missing(monkeypatch, tmp_path):
+    _render_setup(monkeypatch, tmp_path)
+    out = server.osu_render_map(beatmap="1", at=[0.1], skin="no-existe-esta-skin")
+    assert out["skin"] is None and "dibujo básico" in out["note"] and "<image" not in open(out["files"]["svg"]).read()

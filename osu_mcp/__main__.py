@@ -1,4 +1,4 @@
-"""CLI: osu-mcp [serve|setup|login|index|analyze REPLAY|lazer:ID [MAPA] [--full]]"""
+"""CLI: osu-mcp [serve|setup|login|index|skin [NOMBRE|RUTA]|analyze REPLAY|lazer:ID [MAPA] [--full]]"""
 import getpass
 import json
 import sys
@@ -29,6 +29,16 @@ def main() -> None:
             res = idx.update(progress=lambda i, n: print(f"\r  {i}/{n} archivos nuevos", end="", flush=True))
             print(f"\nListo: {res['new']} nuevos ({res['osu']} mapas, {res['osr']} replays), "
                   f"{res['removed']} eliminados. Índice: {idx.db}")
+        elif cmd == "skin":
+            from .skin import default_skin_spec, load_skin, save_default_skin
+            if len(sys.argv) < 3:
+                spec = default_skin_spec()
+                print("No hay skin por defecto. Elige una: osu-mcp skin <nombre o ruta de .osk/carpeta>"
+                      if not spec else f"Skin por defecto: {spec} → {load_skin(spec).name}")
+            else:
+                sk = load_skin(sys.argv[2])  # valida antes de guardar
+                save_default_skin(sys.argv[2])
+                print(f"Skin por defecto: {sk.name}")
         elif cmd == "analyze" and len(sys.argv) >= 3:
             from .analysis import analyze
             from .server import _map_for, _replay_path

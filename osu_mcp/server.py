@@ -17,6 +17,7 @@ from .patterns import PATTERNS, by_pattern, classify, load_map, note_features, p
 from .practice import PracticeCache, find_practice
 from .render import build_panels, to_png, to_svg
 from .session import session_report
+from .skin import SkinError, default_skin_spec, load_skin
 
 try:  # mcp >= 2
     from mcp.server.mcpserver import MCPServer as _Server
@@ -295,11 +296,14 @@ def osu_map_history(beatmap: str, limit: int = 30) -> dict:
 
 @mcp.tool()
 def osu_render_map(replay: str | None = None, beatmap: str | None = None, at: list[float] | None = None,
-                   window_s: float = 1.5, cursor: bool = False) -> dict:
+                   window_s: float = 1.5, cursor: bool = False, skin: str | None = None, columns: int = 2) -> dict:
     """Dibuja tramos del mapa (SVG, y PNG si Pillow está instalado: pip install 'osu-mcp[render]'). Notas
     numeradas, sliders, misses en rojo y 100/50 en ámbar. Con replay (ruta, 'lazer:<id>' o 'score:<id>') y sin
     'at', dibuja los 6 tramos con más misses; sin replay 'at' (segundos) es obligatorio. cursor=True agrega la
-    trayectoria del cursor. Devuelve las rutas de los archivos y un resumen de cada tramo."""
+    trayectoria del cursor. skin: ruta de un .osk o carpeta, o parte del nombre de una skin en tu carpeta de exports
+    de lazer (por defecto la configurada con `osu-mcp skin`); sin skin se usa un dibujo básico. Cada nota muestra
+    su error de timing en ms (+ tarde, - temprano), los misses llevan una X y entre notas va el tiempo en ms.
+    Devuelve las rutas de los archivos y un resumen de cada tramo."""
     try:
         if not replay and not beatmap:
             raise ValueError("Pasa replay o beatmap.")
@@ -320,15 +324,25 @@ def osu_render_map(replay: str | None = None, beatmap: str | None = None, at: li
             centers, key = list(at), f"{beatmap}"
         centers = [float(c) for c in centers][:12]
         panels = build_panels(bm, hit, centers, window_s, radius, frames, cursor and frames is not None)
-        name = hashlib.md5(f"{key}|{centers}|{window_s}|{cursor}".encode()).hexdigest()[:12]
+        spec, sk, notes = skin or default_skin_spec(), None, []
+        if spec:
+            try:
+                sk = load_skin(spec)
+            except SkinError as e:
+                notes.append(f"{e} Usé el dibujo básico.")
+        cols = max(1, min(int(columns), 4))
+        name = hashlib.md5(f"{key}|{centers}|{window_s}|{cursor}|{sk.name if sk else ''}|{cols}".encode()).hexdigest()[:12]
         svg = RENDER_DIR / f"{name}.svg"
         svg.parent.mkdir(parents=True, exist_ok=True)
-        svg.write_text(to_svg(panels))
+        svg.write_text(to_svg(panels, cols, skin=sk))
         png = svg.with_suffix(".png")
-        has_png = to_png(panels, png)
-        out = dict(files=dict(svg=str(svg), png=str(png) if has_png else None), panels=[p.summary for p in panels])
+        has_png = to_png(panels, png, cols, skin=sk)
         if not has_png:
-            out["note"] = "Sin PNG: instala Pillow con pip install 'osu-mcp[render]'. El SVG se abre en el navegador."
+            notes.append("Sin PNG: instala Pillow con pip install 'osu-mcp[render]'. El SVG se abre en el navegador.")
+        out = dict(files=dict(svg=str(svg), png=str(png) if has_png else None), skin=sk.name if sk else None,
+                   panels=[p.summary for p in panels])
+        if notes:
+            out["note"] = " ".join(notes)
         return out
     except Exception as e:  # noqa: BLE001
         return _err(e)
