@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import math
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -322,10 +323,19 @@ def _presses(fr: np.ndarray) -> np.ndarray:
     return np.array(out, dtype=float).reshape(-1, 4)
 
 
-def analyze(replay_path: str | Path, beatmap_path: str | Path, bin_seconds: float = 3.0,
-            detail: str = "full") -> dict:
-    if detail not in ("summary", "full"):
-        raise ValueError("detail debe ser 'summary' o 'full'")
+@dataclass
+class Judged:
+    replay: ReplayFile
+    bm: bmod.Beatmap
+    rules: dict
+    frames: np.ndarray
+    presses: np.ndarray
+    hit: list
+    windows: dict
+
+
+def judge(replay_path: str | Path, beatmap_path: str | Path) -> Judged:
+    """Lee el replay, prepara el mapa con las reglas de sus mods y simula el juicio nota a nota."""
     replay = read_replay(replay_path)
     if replay.mode != 0:
         raise ValueError("Solo se analiza osu!standard")
@@ -333,15 +343,11 @@ def analyze(replay_path: str | Path, beatmap_path: str | Path, bin_seconds: floa
         raise ValueError("El .osu no corresponde a este replay (hash distinto)")
     if len(replay.frames) == 0:
         raise ValueError("El replay no tiene frames")
-    lazer = replay.lazer
-
     bm = bmod.parse(beatmap_path)
-    rules = resolve_rules(replay, lazer, bm.diff)
+    rules = resolve_rules(replay, replay.lazer, bm.diff)
     bmod.reflect(bm, rules["flip_x"], rules["flip_y"])
     bmod.finalize(bm)
     bmod.apply_stacking(bm, rules["ar"])
-    rate = rules["rate"]
-
     fr = replay.frames
     t_end = float(fr[-1, 0])
     dead = [t for t, hp in replay.life_bar if hp <= 0]
@@ -357,13 +363,27 @@ def analyze(replay_path: str | Path, beatmap_path: str | Path, bin_seconds: floa
     hit, windows = simulate(bm, fr, pr, rules, t_end=t_end if cut else None)
     if cut:
         hit = [h for h in hit if h["judged"]]
-
-    # clasificación de streams (notas a 1/4 o menos)
-    for i, h in enumerate(hit):
+    for i, h in enumerate(hit):  # notas a 1/4 o menos de la anterior o la siguiente
         thr = bm.beat_at(h["t"]) / 4 + 5
         gp = h["t"] - hit[i - 1]["t"] if i else 1e9
         gn = hit[i + 1]["t"] - h["t"] if i + 1 < len(hit) else 1e9
         h["stream"] = min(gp, gn) <= thr
+    return Judged(replay, bm, rules, fr, pr, hit, windows)
+
+
+def analyze(replay_path: str | Path, beatmap_path: str | Path, bin_seconds: float = 3.0,
+            detail: str = "full") -> dict:
+    if detail not in ("summary", "full"):
+        raise ValueError("detail debe ser 'summary' o 'full'")
+    return analyze_judged(judge(replay_path, beatmap_path), bin_seconds, detail)
+
+
+def analyze_judged(j: Judged, bin_seconds: float = 3.0, detail: str = "full") -> dict:
+    if detail not in ("summary", "full"):
+        raise ValueError("detail debe ser 'summary' o 'full'")
+    replay, bm, rules, fr, pr, hit, windows = j.replay, j.bm, j.rules, j.frames, j.presses, j.hit, j.windows
+    lazer = replay.lazer
+    rate = rules["rate"]
 
     runs, cur = [], []
     for i, h in enumerate(hit):
