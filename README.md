@@ -14,6 +14,19 @@ Server MCP para que Claude revise tu perfil, tus scores y tus replays de osu!sta
 | `osu_analyze_score` | Baja replay + mapa y analiza | Sí |
 | `osu_local_replays` | Lista replays guardados en tu lazer (graveyard/loved incluidos) | No |
 | `osu_replay_info` | Datos básicos de un `.osr` o id `lazer:` | No |
+| `osu_map_patterns` | Patrones del mapa por tramos; con un replay, misses y 100s por tipo de patrón | No |
+| `osu_compare_plays` | Compara 2+ plays del mismo mapa y lista las notas que fallas en la mayoría | Según el replay |
+| `osu_map_history` | Todos tus plays en un mapa: API + replays locales de lazer | Para la parte de la API |
+
+Los replays se pueden pasar como ruta a un `.osr`, `lazer:<hash>` (de `osu_local_replays`) o `score:<id>`
+(se baja de la API).
+
+### Patrones
+
+`osu_map_patterns` clasifica cada nota: `stream`, `zigzag_stream` (giro de más de 120°), `jump_to_stream`
+(primeras 3 notas de un stream al que se entra con un salto), `burst` (2 a 4 notas a 1/4), `slider_chain`,
+`jump` (150 px o más a un beat o menos), `stack` y `other`. Con un replay devuelve, por patrón, cuántas notas
+hay, cuántas fallaste y el UR, ordenado de peor a mejor.
 
 El análisis da: UR total, en streams y por cuartos del mapa, error promedio, intervalo de tap contra el que pide cada stream (en bloques de 3 s, para ver dónde te quedas sin aguante), distancia del cursor a cada nota, temblor del cursor y alternancia de teclas.
 
