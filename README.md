@@ -55,6 +55,23 @@ El análisis devuelve un resumen por defecto (UR, validación, cuartos, los 3 pe
 agrupados por tramo). Con `detail="full"` (o `osu-mcp analyze ... --full`) devuelve cada stream con sus
 bloques de 3 s y la lista de misses.
 
+### Dibujos con tu skin
+
+`osu_render_map` dibuja con los sprites de tu skin (`hitcircle` teñido con el color de combo, `hitcircleoverlay`,
+dígitos con su `HitCircleOverlap`, colores de combo y borde del slider de `skin.ini`). Acepta `.osk` y carpetas:
+
+```bash
+osu-mcp skin yugen          # guarda la skin por defecto (busca en <lazer>/exports y en OSU_SKINS_DIR)
+osu-mcp skin ~/Skins/MiSkin # o una ruta
+osu-mcp skin                # muestra la actual
+```
+
+También se puede pasar `skin=` en cada llamada o definir `OSU_SKIN`. Sin skin se usa un dibujo básico. Cada nota
+muestra su error de timing (azul = temprano, naranja = tarde; en tramos de más de 8 notas solo las que no fueron
+300), los misses llevan una X y entre notas aparece el tiempo en ms. Es una aproximación a lo que muestra el
+juego: no replica sombras, animaciones ni el tamaño exacto de los números (se usa el 80 % del círculo).
+La skin activa de lazer no se puede leer de su base de datos, por eso se elige a mano.
+
 ### Dibujos y práctica
 
 `osu_render_map` escribe SVG (se abre en el navegador) en `~/.local/share/osu-mcp/renders/`. Para generar también

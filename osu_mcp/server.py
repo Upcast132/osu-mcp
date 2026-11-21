@@ -303,6 +303,7 @@ def osu_render_map(replay: str | None = None, beatmap: str | None = None, at: li
     trayectoria del cursor. skin: ruta de un .osk o carpeta, o parte del nombre de una skin en tu carpeta de exports
     de lazer (por defecto la configurada con `osu-mcp skin`); sin skin se usa un dibujo básico. Cada nota muestra
     su error de timing en ms (+ tarde, - temprano), los misses llevan una X y entre notas va el tiempo en ms.
+    En streams densos (más de 8 notas casi apiladas) usa window_s=0.8 para que las notas no se solapen.
     Devuelve las rutas de los archivos y un resumen de cada tramo."""
     try:
         if not replay and not beatmap:
