@@ -37,3 +37,15 @@ def test_local_replays_with_unfinished_index_returns_note(monkeypatch, tmp_path)
     monkeypatch.setattr(server, "MAX_NEW_IN_TOOL", 2)
     out = server.osu_local_replays(since=None, player="Upcast")
     assert out["replays"] == [] and "osu-mcp index" in out["note"]
+
+
+def test_score_refs_download_from_api(monkeypatch, tmp_path):
+    p = tmp_path / "s.osr"
+    p.write_bytes(build_osr([(1, 1, 1, 0)]))
+
+    class C:
+        def download_replay(self, sid):
+            assert sid == 42
+            return p
+    monkeypatch.setattr(server, "client", lambda: C())
+    assert server._replay_path("score:42") == p

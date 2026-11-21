@@ -3,12 +3,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .analysis import analyze, mods_str
+from .analysis import analyze, judge, mods_str
 from .api import OsuClient, OsuError
+from .compare import compare_plays
+from .history import map_history
 from .lazer import LazerError, parse_since
 from .lazer import LazerIndex as LazerIndexCls
 from .maps import find_beatmap
 from .osr import ReplayFile, read_replay
+from .patterns import load_map, pattern_report
 
 try:  # mcp >= 2
     from mcp.server.mcpserver import MCPServer as _Server
@@ -28,7 +31,9 @@ mcp = _Server(
         "El análisis devuelve un resumen por defecto; pide detail='full' solo si necesitas cada stream, "
         "bins o la lista completa de misses. El juicio se simula con las reglas de lazer o Classic/stable "
         "según los mods (ver 'rules'); revisa 'validation' y 'warnings' antes de confiar en los misses. "
-        "tremor_px solo sirve para comparar entre cuartos o partidas."
+        "tremor_px solo sirve para comparar entre cuartos o partidas. "
+        "Para saber qué tipo de patrón le cuesta al jugador usa osu_map_patterns(replay=...); para ver progreso en "
+        "un mapa usa osu_map_history y luego osu_compare_plays con sus refs ('lazer:<id>' o 'score:<id>')."
     ),
 )
 _client: OsuClient | None = None
@@ -54,10 +59,18 @@ def _my_name() -> str | None:
 
 def _index_if_any():
     idx = LazerIndex()
-    return idx if idx.exists() else None
+    if not idx.exists():
+        return None
+    try:
+        idx.update(max_new=MAX_NEW_IN_TOOL)
+    except LazerError:
+        pass
+    return idx
 
 
 def _replay_path(s: str) -> Path:
+    if s.strip().lower().startswith("score:"):
+        return client().download_replay(int(s.split(":", 1)[1]))
     if s.strip().lower().startswith("lazer:"):
         idx = LazerIndex()
         idx.ensure()
@@ -212,6 +225,54 @@ def osu_replay_info(replay: str) -> dict:
         out.update(client=r.lazer.get("client_version"), mods=r.lazer.get("mods"),
                    statistics=r.lazer.get("statistics"), pauses=r.lazer.get("pauses"))
     return out
+
+
+@mcp.tool()
+def osu_map_patterns(beatmap: str | None = None, replay: str | None = None, detail: str = "summary") -> dict:
+    """Patrones del mapa (streams, entradas salto→stream, zigzag, saltos, pilas, cadenas de sliders) por tramos
+    de 15 s. beatmap: id o md5. Con replay (ruta, 'lazer:<id>' o 'score:<id>') agrega misses y 100s por tipo
+    de patrón, para saber qué patrón le cuesta al jugador. detail='full' lista cada miss con su patrón."""
+    try:
+        if detail not in ("summary", "full"):
+            raise ValueError("detail debe ser 'summary' o 'full'")
+        if replay:
+            rp = _replay_path(replay)
+            j = judge(rp, _map_for(rp))
+            out = dict(beatmap=f"{j.bm.title} [{j.bm.version}]", player=j.replay.player, mods=j.rules["mods"])
+            out.update(pattern_report(j.bm, j.hit, detail))
+            return out
+        if not beatmap:
+            raise ValueError("Pasa beatmap (id o md5) o replay.")
+        b = beatmap.strip()
+        path = client().download_osu(int(b)) if b.isdigit() else find_beatmap(b.lower(), "", client(), _index_if_any())
+        bm = load_map(path)
+        return dict(beatmap=f"{bm.title} [{bm.version}]", **pattern_report(bm, None, detail))
+    except Exception as e:  # noqa: BLE001
+        return _err(e)
+
+
+@mcp.tool()
+def osu_compare_plays(replays: list[str]) -> dict:
+    """Compara 2 o más plays del mismo mapa (rutas, 'lazer:<id>' o 'score:<id>'): velocidad, precisión, misses,
+    UR del mapa y real, streams, error medio y cuartos, más las notas que se fallan en la mayoría de los plays."""
+    try:
+        items = []
+        for ref in replays:
+            rp = _replay_path(ref)
+            items.append((ref, rp, _map_for(rp)))
+        return compare_plays(items)
+    except Exception as e:  # noqa: BLE001
+        return _err(e)
+
+
+@mcp.tool()
+def osu_map_history(beatmap: str, limit: int = 30) -> dict:
+    """Todos tus plays en un mapa (beatmap id, md5 o texto del título): scores de la API y replays locales de
+    lazer (fails, graveyard, velocidades distintas), de más nuevo a más viejo, con refs para analizar o comparar."""
+    try:
+        return map_history(beatmap, client(), _index_if_any(), max(1, min(limit, 200)), player=_my_name())
+    except Exception as e:  # noqa: BLE001
+        return _err(e)
 
 
 def run() -> None:
