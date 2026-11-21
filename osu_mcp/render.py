@@ -161,7 +161,9 @@ def to_png(panels: list[Panel], path, columns: int = 4, scale: float = 0.6) -> b
                     d.line(xy, fill=(136, 136, 136, 200), width=1)
             elif it["type"] == "path":
                 xy = [pt(ox, oy, a, b) for a, b in it["pts"]]
-                d.line(xy, fill=it["color"] + (90,), width=max(2, int(it["width"] * scale)), joint="curve")
+                mask = Image.new("L", img.size, 0)  # una sola pasada opaca; sin rayas por superposición
+                ImageDraw.Draw(mask).line(xy, fill=255, width=max(2, int(it["width"] * scale)), joint="curve")
+                img.paste(it["color"], mask=mask.point(lambda v: v * 90 // 255))
             else:
                 cx, cy = pt(ox, oy, it["x"], it["y"])
                 r = it["r"] * scale
