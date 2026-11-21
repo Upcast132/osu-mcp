@@ -93,3 +93,19 @@ def test_replays_use_lazer_accuracy_and_rank(tmp_path):
     row = idx.replays()[0]
     assert row["rank"] == "A"
     assert row["accuracy"] == round(100 * (9 * 300 + 100 + 2 * 150) / (10 * 300 + 2 * 150), 2)
+
+
+def test_replays_filters_and_extras(tmp_path):
+    root = tmp_path / "osu"
+    md5 = hashlib.md5(OSU).hexdigest()
+    put(root, OSU)
+    put(root, build_osr([(0, 1, 1, 0)], md5=md5, lazer={"online_id": 9, "mods": [
+        {"acronym": "DC", "settings": {"speed_change": 0.9}}]}))
+    put(root, build_osr([(0, 1, 1, 0)], md5="e" * 32))
+    idx = LazerIndex(root, tmp_path / "i.sqlite")
+    idx.update()
+    rows = idx.replays(md5s=[md5])
+    assert len(rows) == 1 and rows[0]["online_id"] == 9 and rows[0]["mods"] == "DC(0.9)"
+    assert idx.replays(md5s=[]) == []
+    assert idx.find_maps(beatmap_id=123)[0]["md5"] == md5
+    assert idx.find_maps(text="song")[0]["title"] == "Song" and idx.find_maps(md5="f" * 32) == []

@@ -65,3 +65,9 @@ def test_lazer_accuracy_on_fail_uses_only_judged_objects():
     # 788 notas juzgadas, 255 ticks, 402 finales de slider (378 + 24 ignore_miss)
     expected = 100 * (665 * 300 + 48 * 100 + 3 * 50 + 252 * 30 + 378 * 150) / (788 * 300 + 255 * 30 + 402 * 150)
     assert lazer_accuracy(rubiks) == pytest.approx(expected)
+
+
+def test_mods_label():
+    from osu_mcp.osr import mods_label
+    assert mods_label([{"acronym": "DC", "settings": {"speed_change": 0.85}}, {"acronym": "HD"}]) == "DC(0.85)HD"
+    assert mods_label(["HD", "DT"]) == "HDDT" and mods_label(None) == ""

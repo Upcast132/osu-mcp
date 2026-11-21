@@ -136,6 +136,18 @@ def lazer_accuracy(lazer: dict) -> float | None:
     return 100 * sum(v * st.get(k, 0) for k, v in ACC_VALUES.items()) / den
 
 
+def mods_label(mods) -> str:
+    """[{'acronym': 'DC', 'settings': {'speed_change': 0.85}}, {'acronym': 'HD'}] → 'DC(0.85)HD'."""
+    out = []
+    for m in mods or []:
+        if isinstance(m, str):
+            out.append(m)
+            continue
+        sp = (m.get("settings") or {}).get("speed_change")
+        out.append(m.get("acronym", "") + (f"({sp:g})" if sp is not None else ""))
+    return "".join(out)
+
+
 def _timestamp(ticks: int) -> datetime:
     try:
         return _EPOCH + timedelta(microseconds=ticks // 10)

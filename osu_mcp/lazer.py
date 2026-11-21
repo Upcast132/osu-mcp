@@ -16,7 +16,7 @@ from pathlib import Path
 
 from .analysis import mods_str
 from .api import DATA_DIR, OsuError
-from .osr import ReplayError, lazer_accuracy, read_replay
+from .osr import ReplayError, lazer_accuracy, mods_label, read_replay
 
 MAX_SIZE = 20 * 1024 * 1024
 _HEX32 = re.compile(rb"[0-9a-f]{32}")
@@ -198,7 +198,7 @@ class LazerIndex:
         return self.path_of(rows[0][0])
 
     def replays(self, since: str | None = None, beatmap: str | None = None, player: str | None = None,
-                limit: int = 20) -> list[dict]:
+                limit: int = 20, md5s: list[str] | None = None) -> list[dict]:
         q = ("SELECT r.sha, r.played_at, r.player, r.beatmap_md5, r.mods, r.n300, r.n100, r.n50, r.nmiss, "
              "r.max_combo, r.client, m.artist, m.title, m.version, m.beatmap_id "
              "FROM replays r LEFT JOIN maps m ON m.md5 = r.beatmap_md5 WHERE r.mode = 0")
@@ -213,6 +213,11 @@ class LazerIndex:
             q += (" AND lower(coalesce(m.artist,'') || ' ' || coalesce(m.title,'') || ' ' || "
                   "coalesce(m.version,'')) LIKE ?")
             args.append(f"%{beatmap.lower()}%")
+        if md5s is not None:
+            if not md5s:
+                return []
+            q += f" AND r.beatmap_md5 IN ({','.join('?' * len(md5s))})"
+            args.extend(md5s)
         q += " ORDER BY r.played_at DESC LIMIT ?"
         args.append(int(limit))
         out = []
@@ -220,17 +225,36 @@ class LazerIndex:
                 self.con().execute(q, args):
             total = a + b + c + miss
             acc = 100 * (300 * a + 100 * b + 50 * c) / (300 * total) if total else None
-            rank, lz_mods = None, None
+            rank, lz_mods, online_id = None, None, None
             try:  # datos de lazer: precisión como la del juego, rank (F = fail) y mods con ajustes
                 lz = read_replay(self.path_of(sha), frames=False).lazer or {}
                 acc = lazer_accuracy(lz) or acc
                 rank = lz.get("rank")
-                lz_mods = "".join(m.get("acronym", "") for m in lz.get("mods") or []) or None
+                lz_mods = mods_label(lz.get("mods")) or None
+                online_id = lz.get("online_id")
             except (OSError, ReplayError):
                 pass
             out.append(dict(
                 id=f"lazer:{sha[:12]}", played_at=at, player=pl,
                 map=f"{artist} - {title} [{version}]" if title else None, beatmap_id=bid, beatmap_md5=md5,
                 mods=lz_mods or mods_str(mods), rank=rank, n300=a, n100=b, n50=c, misses=miss,
-                accuracy=round(acc, 2) if acc is not None else None, max_combo=combo, client=client))
+                accuracy=round(acc, 2) if acc is not None else None, max_combo=combo, client=client,
+                online_id=online_id))
         return out
+
+    def find_maps(self, text: str | None = None, beatmap_id: int | None = None, md5: str | None = None,
+                  limit: int = 20) -> list[dict]:
+        q, args = "SELECT md5, artist, title, version, creator, beatmap_id FROM maps WHERE 1=1", []
+        if md5:
+            q += " AND md5 = ?"
+            args.append(md5)
+        if beatmap_id is not None:
+            q += " AND beatmap_id = ?"
+            args.append(int(beatmap_id))
+        if text:
+            q += " AND lower(artist || ' ' || title || ' ' || version) LIKE ?"
+            args.append(f"%{text.lower()}%")
+        q += " LIMIT ?"
+        args.append(int(limit))
+        return [dict(md5=a, artist=b, title=c, version=d, creator=e, beatmap_id=f)
+                for a, b, c, d, e, f in self.con().execute(q, args)]
