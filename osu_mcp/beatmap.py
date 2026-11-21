@@ -37,6 +37,9 @@ class HitObject:
     end_x: float = 0.0
     end_y: float = 0.0
     stack: int = 0
+    new_combo: bool = False
+    combo_skip: int = 0
+    combo: int = 0  # índice de combo (colores de la skin)
 
 
 @dataclass
@@ -106,6 +109,11 @@ def parse(path: str | Path) -> Beatmap:
                                       slides=int(p[6]), length=float(p[7])))
             else:
                 objs.append(HitObject(x, y, t, "circle", end_t=t))
+            objs[-1].new_combo, objs[-1].combo_skip = bool(typ & 4), (typ >> 4) & 7
+    idx = 0
+    for i, o in enumerate(objs):  # como lazer: el primero es el combo 0; luego cada nuevo combo suma 1 + salto
+        idx += (1 + o.combo_skip) if (o.new_combo and i > 0) else (o.combo_skip if (o.new_combo and i == 0) else 0)
+        o.combo = idx
     timing.sort(key=lambda r: r[0])  # sort estable: conserva el orden del archivo
     d = {k: float(v) for k, v in diff.items()}
     d.setdefault("ApproachRate", d.get("OverallDifficulty", 5))

@@ -45,16 +45,18 @@ def put(root, data: bytes) -> str:
     return sha
 
 
-def make_osu(objects, beat=500.0, sv=1.4) -> bytes:
+def make_osu(objects, beat=500.0, sv=1.4, new_combo=(), skip=None) -> bytes:
     """objects: (x, y, t) círculo o (x, y, t, 's') slider recto de 30 px hacia la derecha."""
     lines = ["osu file format v14", "", "[General]", "Mode: 0", "StackLeniency: 0.7", "", "[Metadata]",
              "Title:Test", "Artist:A", "Creator:C", "Version:V", "BeatmapID:1", "", "[Difficulty]",
              "HPDrainRate:5", "CircleSize:4", "OverallDifficulty:8", "ApproachRate:9", f"SliderMultiplier:{sv}",
              "SliderTickRate:1", "", "[TimingPoints]", f"0,{beat},4,2,0,50,1,0", "", "[HitObjects]"]
-    for o in objects:
+    skip = skip or {}
+    for i, o in enumerate(objects):
         x, y, t = o[:3]
+        flag = (4 if i in new_combo else 0) | (skip.get(i, 0) << 4)
         if len(o) > 3 and o[3] == "s":
-            lines.append(f"{x},{y},{t},2,0,L|{x + 30}:{y},1,30")
+            lines.append(f"{x},{y},{t},{2 | flag},0,L|{x + 30}:{y},1,30")
         else:
-            lines.append(f"{x},{y},{t},1,0,0:0:0:0:")
+            lines.append(f"{x},{y},{t},{1 | flag},0,0:0:0:0:")
     return ("\r\n".join(lines) + "\r\n").encode()

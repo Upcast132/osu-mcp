@@ -46,3 +46,14 @@ def test_report_full_lists_misses(tmp_path):
     r = pattern_report(b, hit, "full")
     assert r["misses"] == [dict(t_s=2.25, pattern="jump")]
     assert r["overview"]["notes"] == 19 and r["overview"]["bpm"] == 120 and "jump" in r["legend"]
+
+
+def test_combo_indexes(tmp_path):
+    p = tmp_path / "c.osu"
+    # nuevo combo en 0 (el primero cuenta como combo 0), 2 y 4 con salto de 1 color
+    p.write_bytes(make_osu([(10, 10, 0), (20, 10, 125), (30, 10, 250, "s"), (40, 10, 375), (50, 10, 500)],
+                           new_combo=[0, 2, 4], skip={4: 1}))
+    bm = load_map(p)
+    assert [o.combo for o in bm.objects] == [0, 0, 1, 1, 3]
+    assert [o.new_combo for o in bm.objects] == [True, False, True, False, True]
+    assert bm.objects[4].combo_skip == 1
