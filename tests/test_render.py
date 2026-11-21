@@ -73,7 +73,7 @@ def _hit_err(bm, spec):
 def test_title_summarises_the_section(bm):
     hit = _hit_err(bm, {1: ("miss", None), 3: ("100", 40.0)})
     (panel,) = render.build_panels(bm, hit, [0.4], window_s=0.7, radius=36)
-    assert panel.title.startswith("0.40 s · 4 notas · 1 miss · 1×100 · ")
+    assert panel.title.startswith("0.40 s · 4 notas · 1 miss · 1 de 100 · ") and "×" not in panel.title
 
 
 def test_notes_carry_error_and_gap_labels_only_in_short_sections(bm, tmp_path):
@@ -166,6 +166,7 @@ def test_dense_sections_show_error_only_on_non_300_and_no_gap_labels(tmp_path):
     assert not [i for i in panel.items if i["type"] == "gap"]  # más de 8 notas: sin tiempos entre notas
 
 
-def test_png_title_avoids_glyphs_the_default_font_lacks(bm, tmp_path):
-    pytest.importorskip("PIL")
-    assert render.png_text("8×100 · stream") == "8x100 · stream"
+def test_error_labels_are_drawn_after_every_circle(bm):
+    hit = _hit_err(bm, {3: ("100", 40.0)})
+    svg = render.to_svg(render.build_panels(bm, hit, [0.4], window_s=0.7, radius=36), columns=1)
+    assert svg.index("+40") > svg.rindex('fill-opacity="0.85"')  # el texto va encima de las notas vecinas

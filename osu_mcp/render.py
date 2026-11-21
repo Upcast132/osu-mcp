@@ -52,11 +52,6 @@ def _err_color(err: float) -> str:
 DIGIT_SCALE = 0.8  # los números de los círculos van al 80 % del tamaño del círculo (aproximación de lazer)
 
 
-def png_text(text: str) -> str:
-    """La fuente por defecto de Pillow no trae ×: se dibuja como x."""
-    return text.replace("×", "x")
-
-
 def _track_color(skin, combo: int) -> tuple:
     return skin.slider_track or skin.combo_color(combo)  # sin oscurecer: así se leen las notas que hay debajo
 
@@ -91,10 +86,10 @@ def _title(c: float, n: int, results: Counter, pats: Counter, with_results: bool
             parts.append(f"{results['miss']} miss")
         for r in ("100", "50"):
             if results.get(r):
-                parts.append(f"{results[r]}×{r}")
+                parts.append(f"{results[r]} de {r}")
     if pats:
         p, k = pats.most_common(1)[0]
-        parts.append(f"{p}×{k}")
+        parts.append(f"{p} ({k})")
     return " · ".join(parts)
 
 
@@ -139,6 +134,9 @@ def build_panels(bm: bmod.Beatmap, hit: list | None, centers_s: list, window_s: 
             sel = frames[(frames[:, 0] >= ms - half) & (frames[:, 0] <= ms + half)]
             if len(sel) > 1:
                 p.items.append(dict(type="line", pts=[(float(a), float(b)) for a, b in sel[:, 1:3]], style="cursor"))
+        for it in [i for i in p.items if i["type"] == "circle"]:  # al final: encima de las notas vecinas
+            if it["res"] != "miss" and it["err"] is not None and it["show_err"]:
+                p.items.append(dict(type="errlabel", x=it["x"], y=it["y"] + it["r"] + 20 / 1.0, err=it["err"]))
         gaps = [int(bm.objects[b].t - bm.objects[a].t) for a, b in zip(idx, idx[1:])]
         pats = Counter(pat_of.get(i, "other") for i in idx)
         p.title = _title(c, n, results, pats, bool(hit))
@@ -237,6 +235,10 @@ def to_svg(panels: list[Panel], columns: int = 2, scale: float = 1.0, skin=None)
                 pts = " ".join(f"{a:.1f},{b:.1f}" for a, b in it["pts"])
                 out.append(f'<polyline points="{pts}" fill="none" stroke="{_hex(it["color"])}" stroke-opacity="0.35" '
                            f'stroke-width="{it["width"]:.1f}" stroke-linecap="round" stroke-linejoin="round"/>')
+            elif t == "errlabel":
+                out.append(f'<text x="{it["x"]:.1f}" y="{it["y"]:.1f}" font-size="17" font-weight="bold" '
+                           f'fill="{_err_color(it["err"])}" text-anchor="middle" stroke="#fafafa" '
+                           f'stroke-width="3" paint-order="stroke">{it["err"]:+.0f}</text>')
             elif t == "gap":
                 out.append(f'<text x="{it["x"]:.1f}" y="{it["y"] + 4:.1f}" font-size="13" fill="#666666" '
                            f'text-anchor="middle" stroke="#fafafa" stroke-width="3" paint-order="stroke">'
@@ -260,10 +262,7 @@ def to_svg(panels: list[Panel], columns: int = 2, scale: float = 1.0, skin=None)
                     out.append(f'<g class="miss-x" stroke="{MISS}" stroke-width="7" stroke-linecap="round">'
                                f'<line x1="{x - d:.1f}" y1="{y - d:.1f}" x2="{x + d:.1f}" y2="{y + d:.1f}"/>'
                                f'<line x1="{x - d:.1f}" y1="{y + d:.1f}" x2="{x + d:.1f}" y2="{y - d:.1f}"/></g>')
-                elif it.get("err") is not None and it.get("show_err", True):
-                    out.append(f'<text x="{x:.1f}" y="{y + r + 20:.1f}" font-size="17" font-weight="bold" '
-                               f'fill="{_err_color(it["err"])}" text-anchor="middle" stroke="#fafafa" '
-                               f'stroke-width="3" paint-order="stroke">{it["err"]:+.0f}</text>')
+
         out.append("</g></g>")
     x = 14
     for kind, color, label in LEGEND:
@@ -335,7 +334,7 @@ def to_png(panels: list[Panel], path, columns: int = 2, scale: float = 0.8, skin
     for n, p in enumerate(panels):
         ox, oy = (n % cols) * pw, (n // cols) * ph
         d.rectangle([ox + 2, oy + 2, ox + pw - 3, oy + ph - 3], fill=(250, 250, 250), outline=(187, 187, 187))
-        d.text((ox + 12, oy + 10), png_text(p.title), fill=(34, 34, 34), font=f_title)
+        d.text((ox + 12, oy + 10), p.title, fill=(34, 34, 34), font=f_title)
         for it in p.items:
             t = it["type"]
             if t == "line":
@@ -358,6 +357,10 @@ def to_png(panels: list[Panel], path, columns: int = 2, scale: float = 0.8, skin
                             cx2, cy2 = x0 + (x1 - x0) * q / steps, y0 + (y1 - y0) * q / steps
                             md.ellipse([cx2 - rad, cy2 - rad, cx2 + rad, cy2 + rad], fill=255)
                     img.paste(color, mask=mask.point(lambda v, a=alpha: v * a // 255))
+            elif t == "errlabel":
+                cx, cy = pt(ox, oy, it["x"], it["y"] - 8)
+                d.text((cx, cy), f"{it['err']:+.0f}", fill=rgb(_err_color(it["err"])), font=f_err, anchor="mm",
+                       stroke_width=2, stroke_fill=(250, 250, 250))
             elif t == "gap":
                 cx, cy = pt(ox, oy, it["x"], it["y"])
                 d.text((cx, cy), it["text"], fill=(102, 102, 102), font=f_gap, anchor="mm", stroke_width=2,
@@ -389,9 +392,7 @@ def to_png(panels: list[Panel], path, columns: int = 2, scale: float = 0.8, skin
                     k = r * 0.55
                     for a, b in (((-k, -k), (k, k)), ((-k, k), (k, -k))):
                         d.line([(cx + a[0], cy + a[1]), (cx + b[0], cy + b[1])], fill=rgb(MISS), width=5)
-                elif it.get("err") is not None and it.get("show_err", True):
-                    d.text((cx, cy + r + 12), f"{it['err']:+.0f}", fill=rgb(_err_color(it["err"])), font=f_err,
-                           anchor="mm", stroke_width=2, stroke_fill=(250, 250, 250))
+
     x, y = 14, rows * ph + 17
     for kind, color, label in LEGEND:
         if kind == "ring":
