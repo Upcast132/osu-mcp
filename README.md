@@ -6,6 +6,37 @@ Server [MCP](https://modelcontextprotocol.io) para que Claude revise tu perfil, 
 
 > No está afiliado a osu! ni a ppy Pty Ltd. "osu!" es una marca de ppy Pty Ltd.
 
+## Instalación fácil: que la haga tu agente
+
+Pega esto en Claude Code, Codex, OpenCode, Gemini CLI o cualquier agente con acceso a una terminal. Funciona en
+Linux, macOS y Windows:
+
+````text
+Instala el servidor MCP "osu-mcp" (https://github.com/Upcast132/osu-mcp) en esta máquina y regístralo en
+TU PROPIO cliente MCP. Sigue estos pasos y avísame si alguno falla:
+
+1. Detecta mi sistema operativo y comprueba que hay Python 3.10 o más nuevo y `uv` (o `pipx`). Si falta `uv`,
+   dime cómo instalarlo en mi sistema y pídeme confirmación antes de instalar nada que no sea osu-mcp.
+2. Instala: `uv tool install "osu-mcp[render] @ git+https://github.com/Upcast132/osu-mcp"`
+   (con pipx: `pipx install "osu-mcp[render] @ git+https://github.com/Upcast132/osu-mcp"`).
+   Verifica con `osu-mcp --help`. Si no se encuentra el comando, ejecuta `uv tool update-shell` y reintenta.
+3. Averigua la ruta absoluta del ejecutable (`which osu-mcp` en Linux/macOS, `where osu-mcp` en Windows) y regístralo
+   como servidor MCP llamado `osu`, con comando `osu-mcp serve`, usando el método de ESTE cliente (su comando
+   `mcp add` o su archivo de configuración; revisa su documentación si no estás seguro). Si es una app de
+   escritorio, usa la ruta completa del ejecutable.
+4. NO me pidas el Client Secret de osu! por el chat y no lo escribas tú en ningún archivo ni comando. Indícame que
+   cree un cliente OAuth en https://osu.ppy.sh/home/account/edit con callback `http://localhost:7270/callback` y que
+   ejecute YO, en mi terminal, `osu-mcp setup` y después `osu-mcp login`.
+5. Si juego en osu!lazer, indícame que ejecute `osu-mcp index`. Si lazer no está en su carpeta por defecto, ayúdame a
+   definir `OSU_LAZER_DIR`.
+6. Dime que reinicie o reconecte el cliente y confirma que aparecen las 14 herramientas `osu_*`.
+
+No cambies nada más de mi sistema.
+````
+
+El prompt deja a propósito los pasos con tu secreto de osu! en tus manos: el agente instala y registra, tú
+introduces las credenciales.
+
 ## Herramientas
 
 | Tool | Qué hace | Necesita login |
@@ -151,36 +182,66 @@ El token se renueva solo. Si deja de funcionar, corre `osu-mcp login` otra vez. 
 archivo queda protegido solo por las ACL de tu usuario. Si 7270 está ocupado, cambia el puerto en el cliente OAuth y
 define `OSU_REDIRECT_URI` con la misma URL.
 
-## Conectarlo
+## Conectarlo a tu cliente
 
-Claude Code:
+osu-mcp es un server MCP estándar por stdio (`osu-mcp serve`), así que sirve con cualquier cliente MCP. Lo único
+que cambia es dónde se registra:
 
-```bash
-claude mcp add osu -- osu-mcp serve
+| Cliente | Registro | Estado |
+|---|---|---|
+| Claude Code | `claude mcp add osu -- osu-mcp serve` | Usado a diario por el autor |
+| Codex CLI / extensión | `codex mcp add osu -- osu-mcp serve` | Registro y listado probados con Codex 0.174 |
+| OpenCode | `opencode mcp add osu -- osu-mcp serve` | Solo según su [documentación](https://opencode.ai/docs/mcp-servers/) |
+| Gemini CLI | `gemini mcp add osu osu-mcp serve` | Solo según su [documentación](https://geminicli.com/docs/tools/mcp-server/) |
+| VS Code (Copilot) | archivo `mcp.json`, ver abajo | Solo según su [documentación](https://code.visualstudio.com/docs/copilot/reference/mcp-configuration) |
+| Claude Desktop, Cursor, Windsurf y otros con `mcpServers` | archivo JSON, ver abajo | Formato común; consulta la doc de tu cliente |
+
+El arranque por stdio se prueba en el CI en Linux, macOS y Windows (`tests/test_stdio.py`), pero cada cliente tiene
+sus particularidades: si el tuyo no aparece en la tabla o algo falla, abre un issue con su nombre y versión.
+
+Formatos de archivo (en todos, `command` es `osu-mcp`; si el cliente no lo encuentra, usa la ruta completa de
+`which osu-mcp` o `where osu-mcp`; en Windows normalmente `C:\Users\TU_USUARIO\.local\bin\osu-mcp.exe`):
+
+```toml
+# Codex: ~/.codex/config.toml  (en Windows, comillas simples: command = 'C:\Users\...\osu-mcp.exe')
+[mcp_servers.osu]
+command = "osu-mcp"
+args = ["serve"]
 ```
 
-Claude Desktop: edita `claude_desktop_config.json` (menú Settings → Developer → Edit Config) y reinicia la app.
+```jsonc
+// OpenCode (opencode.jsonc). Las versiones nuevas anidan los servidores bajo "mcp.servers"; en las anteriores
+// van directamente bajo "mcp" y usan "enabled": true. Mira la doc de tu versión o usa `opencode mcp add`.
+{ "mcp": { "servers": { "osu": { "type": "local", "command": ["osu-mcp", "serve"] } } } }
+```
+
+```json
+// Claude Desktop, Gemini CLI (~/.gemini/settings.json) y la mayoría de clientes con "mcpServers"
+{ "mcpServers": { "osu": { "command": "osu-mcp", "args": ["serve"] } } }
+```
+
+```json
+// VS Code: .vscode/mcp.json (usa "servers", no "mcpServers")
+{ "servers": { "osu": { "type": "stdio", "command": "osu-mcp", "args": ["serve"] } } }
+```
+
+**Claude Desktop:** edita `claude_desktop_config.json` (Settings → Developer → Edit Config) y reinicia la app.
 
 | Sistema | Archivo |
 |---|---|
 | Windows | `%APPDATA%\Claude\claude_desktop_config.json` |
 | macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
 
-```json
-{
-  "mcpServers": {
-    "osu": { "command": "osu-mcp", "args": ["serve"] }
-  }
-}
-```
-
-Las apps de escritorio no heredan el `PATH` de tu terminal. Si no encuentran el comando, usa la ruta completa
-(`which osu-mcp` en Linux/macOS; `where osu-mcp` en Windows, normalmente `C:\Users\TU_USUARIO\.local\bin\osu-mcp.exe`,
-con las barras escritas `\\` dentro del JSON). Sin instalar nada también sirve:
+Las apps de escritorio no heredan el `PATH` de tu terminal, por eso a veces hace falta la ruta completa. Sin instalar
+nada también sirve `uvx`:
 
 ```json
 { "mcpServers": { "osu": { "command": "uvx", "args": ["--from", "git+https://github.com/Upcast132/osu-mcp", "osu-mcp", "serve"] } } }
 ```
+
+Si un cliente arranca el server con un entorno reducido (sin tu `HOME`) y no encuentra tus credenciales, pásale
+`OSU_MCP_CONFIG` y `OSU_MCP_DATA` con la clave de variables de entorno de ese cliente (en Codex:
+`codex mcp add --env OSU_MCP_CONFIG=... osu -- osu-mcp serve`).
 
 ## Inicio rápido
 
