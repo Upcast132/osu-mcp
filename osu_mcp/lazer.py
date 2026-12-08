@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import sys
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -36,7 +37,15 @@ class LazerError(OsuError):
 
 
 def lazer_dir() -> Path:
-    return Path(os.environ.get("OSU_LAZER_DIR", Path.home() / ".local" / "share" / "osu")).expanduser()
+    """Carpeta de datos de lazer en cada sistema; OSU_LAZER_DIR la reemplaza."""
+    if env := os.environ.get("OSU_LAZER_DIR"):
+        return Path(env).expanduser()
+    home = Path.home()
+    if sys.platform == "win32":
+        return Path(os.environ.get("APPDATA", home / "AppData" / "Roaming")) / "osu"
+    if sys.platform == "darwin":
+        return home / "Library" / "Application Support" / "osu"
+    return Path(os.environ.get("XDG_DATA_HOME", home / ".local" / "share")) / "osu"
 
 
 def _iso(dt: datetime) -> str:

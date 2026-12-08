@@ -25,7 +25,7 @@ def idx(tmp_path):
     omd5 = hashlib.md5(other).hexdigest()
 
     def rep(md5_, ticks, misses, rank="A", n=0, mods=None):
-        put(root, build_osr([(n, 1, 1, 0)], md5=md5_, player="Upcast", ticks=ticks, counts=(9, 1, 0, 0, 0, misses),
+        put(root, build_osr([(n, 1, 1, 0)], md5=md5_, player="Tester", ticks=ticks, counts=(9, 1, 0, 0, 0, misses),
                             lazer=_lz(rank, mods)))
     rep(md5, BEFORE, 20, n=1)             # mejor anterior en el mapa repetido
     rep(md5, BEFORE + 10**9, 0, n=5, mods=[{"acronym": "RX"}, {"acronym": "HD"}])  # Relax: no comparable
@@ -44,7 +44,7 @@ def fake(row):
 
 
 def test_report(idx):
-    out = session_report(idx, fake, since=SINCE, player="Upcast")
+    out = session_report(idx, fake, since=SINCE, player="Tester")
     t = out["totals"]
     assert (t["plays"], t["passes"], t["fails"], t["maps"], t["new_maps"], t["repeated_maps"]) == (3, 2, 1, 2, 1, 1)
     assert t["assisted"] == 1  # el Autopilot de hoy se cuenta aparte
@@ -52,7 +52,7 @@ def test_report(idx):
 
 
 def test_repeated_map_delta(idx):
-    out = session_report(idx, fake, since=SINCE, player="Upcast")
+    out = session_report(idx, fake, since=SINCE, player="Tester")
     (m,) = out["maps"]
     assert m["map"].startswith("Art - Song") and m["plays_today"] == 2
     assert m["previous_best"]["misses"] == 20 and m["best_today"]["misses"] == 12  # el RX anterior no cuenta
@@ -63,5 +63,5 @@ def test_repeated_map_delta(idx):
 def test_max_plays_and_errors(idx):
     def boom(row):
         raise ValueError("sin mapa")
-    out = session_report(idx, boom, since=SINCE, player="Upcast", max_plays=1)
+    out = session_report(idx, boom, since=SINCE, player="Tester", max_plays=1)
     assert out["errors"] and out["skipped"] >= 1 and out["analyzed"] == 0

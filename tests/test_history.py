@@ -19,7 +19,7 @@ class FakeClient:
         self.md5 = md5
 
     def user(self, name):
-        return {"id": 7, "username": "Upcast"}
+        return {"id": 7, "username": "Tester"}
 
     def lookup_checksum(self, md5):
         return {"id": 123}
@@ -39,9 +39,9 @@ class FakeClient:
 def make_index(tmp_path):
     root, md5 = tmp_path / "osu", hashlib.md5(OSU).hexdigest()
     put(root, OSU)
-    put(root, build_osr([(0, 1, 1, 0)], md5=md5, player="Upcast",
+    put(root, build_osr([(0, 1, 1, 0)], md5=md5, player="Tester",
                         lazer={"online_id": 555, "rank": "A", "mods": [{"acronym": "HD"}]}))
-    put(root, build_osr([(0, 1, 1, 0)], md5=md5, player="Upcast",
+    put(root, build_osr([(0, 1, 1, 0)], md5=md5, player="Tester",
                         lazer={"online_id": -1, "rank": "F", "mods": [
                             {"acronym": "DC", "settings": {"speed_change": 0.85}}, {"acronym": "HD"}]}))
     idx = LazerIndex(root, tmp_path / "i.sqlite")
@@ -51,7 +51,7 @@ def make_index(tmp_path):
 
 def test_history_merges_api_and_local(tmp_path):
     idx, md5 = make_index(tmp_path)
-    out = map_history("123", FakeClient(md5), idx, player="Upcast")
+    out = map_history("123", FakeClient(md5), idx, player="Tester")
     assert out["map"] == "Art - Song [Hard]" and out["beatmap_id"] == 123
     assert sorted((r["source"], r["mods"]) for r in out["plays"]) == [
         ("api", "DT(1.2)"), ("api+lazer", "HD"), ("lazer", "DC(0.85)HD")]

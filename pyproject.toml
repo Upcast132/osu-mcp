@@ -1,7 +1,21 @@
 [project]
 name = "osu-mcp"
 version = "0.2.0"
-description = "Server MCP para revisar perfil, scores y replays de osu!"
+description = "Server MCP para revisar perfil, scores y replays de osu!standard"
+readme = "README.md"
+license = {text = "MIT"}
+authors = [{name = "Upcast"}]
+keywords = ["osu", "mcp", "replay", "claude", "rhythm-game"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Games/Entertainment",
+]
 requires-python = ">=3.10"
 dependencies = ["mcp>=1.2", "numpy", "httpx"]
 
@@ -11,6 +25,10 @@ render = ["pillow"]
 
 [project.scripts]
 osu-mcp = "osu_mcp.__main__:main"
+
+[project.urls]
+Repository = "https://github.com/Upcast132/osu-mcp"
+Issues = "https://github.com/Upcast132/osu-mcp/issues"
 
 [build-system]
 requires = ["setuptools>=61"]

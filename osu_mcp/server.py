@@ -1,6 +1,7 @@
 """Server MCP de osu!: perfil, scores, replays (API y lazer local) y análisis."""
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 from .analysis import analyze, analyze_judged, cluster_misses, judge, mods_str
@@ -11,8 +12,6 @@ from .lazer import LazerError, parse_since
 from .lazer import LazerIndex as LazerIndexCls
 from .maps import find_beatmap
 from .osr import ReplayFile, read_replay
-import hashlib
-
 from .patterns import PATTERNS, by_pattern, classify, load_map, note_features, pattern_report
 from .practice import PracticeCache, find_practice
 from .render import build_panels, to_png, to_svg

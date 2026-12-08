@@ -1,9 +1,14 @@
-"""Regresión con replays reales del usuario. Se saltan si los archivos no existen (no van al repo)."""
+"""Regresión con replays reales de su autor. No van al repo: define OSU_MCP_REGRESSION=1 para correrlos
+en tu propia máquina (los que falten en tu almacén de lazer se saltan)."""
+import os
 from pathlib import Path
 
 import pytest
 
 from osu_mcp.analysis import analyze
+
+pytestmark = pytest.mark.skipif(not os.environ.get("OSU_MCP_REGRESSION"),
+                                reason="regresión opt-in: define OSU_MCP_REGRESSION=1")
 
 H = Path.home()
 FOOL_REPLAY = H / ".local/share/osu-mcp/replays/7918862613.osr"

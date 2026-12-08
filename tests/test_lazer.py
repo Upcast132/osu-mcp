@@ -11,7 +11,7 @@ def store(tmp_path):
     root = tmp_path / "osu"
     md5 = hashlib.md5(OSU).hexdigest()
     s_osu = put(root, OSU)
-    s_osr = put(root, build_osr([(0, 1, 1, 0), (10, 2, 2, 1)], md5=md5, player="Upcast", counts=(8, 1, 0, 0, 0, 1)))
+    s_osr = put(root, build_osr([(0, 1, 1, 0), (10, 2, 2, 1)], md5=md5, player="Tester", counts=(8, 1, 0, 0, 0, 1)))
     put(root, b"\x89PNG\r\n\x1a\n" + b"x" * 100)
     return root, tmp_path / "idx.sqlite", md5, s_osu, s_osr
 
@@ -31,7 +31,7 @@ def test_update_and_queries(store):
         idx.ensure()
     assert idx.update() == dict(new=3, removed=0, osu=1, osr=1)
     assert idx.map_path(md5) == root / "files" / s_osu[0] / s_osu[:2] / s_osu
-    rows = idx.replays(player="upcast")
+    rows = idx.replays(player="tester")
     assert len(rows) == 1
     row = rows[0]
     assert row["map"] == "Art - Song [Hard]" and row["beatmap_id"] == 123
@@ -87,7 +87,7 @@ def test_replays_use_lazer_accuracy_and_rank(tmp_path):
     root = tmp_path / "osu"
     lz = {"rank": "A", "statistics": {"great": 9, "ok": 1, "slider_tail_hit": 2},
           "maximum_statistics": {"great": 10, "slider_tail_hit": 2}}
-    put(root, build_osr([(0, 1, 1, 0)], player="Upcast", counts=(9, 1, 0, 0, 0, 0), lazer=lz))
+    put(root, build_osr([(0, 1, 1, 0)], player="Tester", counts=(9, 1, 0, 0, 0, 0), lazer=lz))
     idx = LazerIndex(root, tmp_path / "i.sqlite")
     idx.update()
     row = idx.replays()[0]
