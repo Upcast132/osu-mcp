@@ -191,13 +191,16 @@ que cambia es dónde se registra:
 |---|---|---|
 | Claude Code | `claude mcp add osu -- osu-mcp serve` | Usado a diario por el autor |
 | Codex CLI / extensión | `codex mcp add osu -- osu-mcp serve` | Registro y listado probados con Codex 0.174 |
-| OpenCode | `opencode mcp add osu -- osu-mcp serve` | Solo según su [documentación](https://opencode.ai/docs/mcp-servers/) |
+| OpenCode | `opencode mcp add --global osu -- osu-mcp serve` | Probado con OpenCode 2.4.5: `opencode mcp list` lo muestra `connected` |
 | Gemini CLI | `gemini mcp add osu osu-mcp serve` | Solo según su [documentación](https://geminicli.com/docs/tools/mcp-server/) |
 | VS Code (Copilot) | archivo `mcp.json`, ver abajo | Solo según su [documentación](https://code.visualstudio.com/docs/copilot/reference/mcp-configuration) |
 | Claude Desktop, Cursor, Windsurf y otros con `mcpServers` | archivo JSON, ver abajo | Formato común; consulta la doc de tu cliente |
 
 El arranque por stdio se prueba en el CI en Linux, macOS y Windows (`tests/test_stdio.py`), pero cada cliente tiene
 sus particularidades: si el tuyo no aparece en la tabla o algo falla, abre un issue con su nombre y versión.
+
+En OpenCode usa `--global`: en mi prueba, un servidor añadido sin esa opción (al `opencode.json` del proyecto) no
+aparecía en `opencode mcp list`.
 
 Formatos de archivo (en todos, `command` es `osu-mcp`; si el cliente no lo encuentra, usa la ruta completa de
 `which osu-mcp` o `where osu-mcp`; en Windows normalmente `C:\Users\TU_USUARIO\.local\bin\osu-mcp.exe`):
@@ -210,8 +213,9 @@ args = ["serve"]
 ```
 
 ```jsonc
-// OpenCode (opencode.jsonc). Las versiones nuevas anidan los servidores bajo "mcp.servers"; en las anteriores
-// van directamente bajo "mcp" y usan "enabled": true. Mira la doc de tu versión o usa `opencode mcp add`.
+// OpenCode (global: ~/.config/opencode/opencode.json). Es lo que genera `opencode mcp add --global` en la 2.4.5.
+// Las versiones anteriores ponen los servidores directamente bajo "mcp" y usan "enabled": true:
+// mira la doc de tu versión o deja que `opencode mcp add` escriba el archivo.
 { "mcp": { "servers": { "osu": { "type": "local", "command": ["osu-mcp", "serve"] } } } }
 ```
 
