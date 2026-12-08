@@ -64,7 +64,7 @@ def test_render_writes_files(monkeypatch, tmp_path):
     monkeypatch.setattr(server, "RENDER_DIR", tmp_path / "out")
     monkeypatch.setattr(server, "_beatmap_path", lambda b: p)
     out = server.osu_render_map(beatmap="1", at=[0.1])
-    assert out["files"]["svg"].endswith(".svg") and open(out["files"]["svg"]).read().startswith("<svg")
+    assert out["files"]["svg"].endswith(".svg") and open(out["files"]["svg"], encoding="utf-8").read().startswith("<svg")
     assert out["panels"][0]["notes"] == 3
 
 
@@ -90,10 +90,10 @@ def test_render_with_skin_embeds_sprites(monkeypatch, tmp_path):
     _render_setup(monkeypatch, tmp_path)
     make_osk(tmp_path / "Mi Skin.osk", {"hitcircle.png": png(128, 128)}, None)
     out = server.osu_render_map(beatmap="1", at=[0.1], skin=str(tmp_path / "Mi Skin.osk"))
-    assert out["skin"] == "Mi Skin" and "<image" in open(out["files"]["svg"]).read()
+    assert out["skin"] == "Mi Skin" and "<image" in open(out["files"]["svg"], encoding="utf-8").read()
 
 
 def test_render_falls_back_when_skin_is_missing(monkeypatch, tmp_path):
     _render_setup(monkeypatch, tmp_path)
     out = server.osu_render_map(beatmap="1", at=[0.1], skin="no-existe-esta-skin")
-    assert out["skin"] is None and "dibujo básico" in out["note"] and "<image" not in open(out["files"]["svg"]).read()
+    assert out["skin"] is None and "dibujo básico" in out["note"] and "<image" not in open(out["files"]["svg"], encoding="utf-8").read()

@@ -17,7 +17,7 @@ classifiers = [
     "Topic :: Games/Entertainment",
 ]
 requires-python = ">=3.10"
-dependencies = ["mcp>=1.2", "numpy", "httpx"]
+dependencies = ["mcp>=1.22", "numpy", "httpx"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pillow"]

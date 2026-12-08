@@ -57,19 +57,19 @@ def default_skin_spec() -> str | None:
     if os.environ.get("OSU_SKIN"):
         return os.environ["OSU_SKIN"]
     try:
-        return json.loads(SETTINGS.read_text()).get("skin") or None
+        return json.loads(SETTINGS.read_text(encoding="utf-8")).get("skin") or None
     except (OSError, ValueError):
         return None
 
 
 def save_default_skin(spec: str) -> None:
     try:
-        data = json.loads(SETTINGS.read_text())
+        data = json.loads(SETTINGS.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
     data["skin"] = spec
     SETTINGS.parent.mkdir(parents=True, exist_ok=True)
-    SETTINGS.write_text(json.dumps(data, indent=2, ensure_ascii=False))
+    SETTINGS.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 def find_skin(spec, dirs=None) -> Path:

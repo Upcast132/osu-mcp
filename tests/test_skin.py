@@ -73,3 +73,9 @@ def test_default_spec_from_env_then_settings(tmp_path, monkeypatch):
     assert skinmod.default_skin_spec() == "yugen"
     monkeypatch.setenv("OSU_SKIN", "otra")
     assert skinmod.default_skin_spec() == "otra"
+
+
+def test_default_skin_con_nombre_no_ascii(tmp_path, monkeypatch):
+    monkeypatch.setattr(skinmod, "SETTINGS", tmp_path / "settings.json")
+    skinmod.save_default_skin("Yügen 日本")
+    assert skinmod.default_skin_spec() == "Yügen 日本"

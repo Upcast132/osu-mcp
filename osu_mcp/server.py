@@ -334,7 +334,7 @@ def osu_render_map(replay: str | None = None, beatmap: str | None = None, at: li
         name = hashlib.md5(f"{key}|{centers}|{window_s}|{cursor}|{sk.name if sk else ''}|{cols}".encode()).hexdigest()[:12]
         svg = RENDER_DIR / f"{name}.svg"
         svg.parent.mkdir(parents=True, exist_ok=True)
-        svg.write_text(to_svg(panels, cols, skin=sk))
+        svg.write_text(to_svg(panels, cols, skin=sk), encoding="utf-8")
         png = svg.with_suffix(".png")
         has_png = to_png(panels, png, cols, skin=sk)
         if not has_png:

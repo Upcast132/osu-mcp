@@ -8,7 +8,10 @@ from .api import CONFIG, OsuClient, OsuError, REDIRECT, _save_private
 
 
 def main() -> None:
-    cmd = sys.argv[1] if len(sys.argv) > 1 else "serve"
+    for s in (sys.stdout, sys.stderr):  # consolas de Windows (cp1252) no imprimen todo Unicode
+        if hasattr(s, "reconfigure"):
+            s.reconfigure(errors="replace")
+    cmd =sys.argv[1] if len(sys.argv) > 1 else "serve"
     try:
         if cmd == "serve":
             from .server import run
@@ -47,6 +50,8 @@ def main() -> None:
             bp = Path(args[1]).expanduser() if len(args) > 1 else _map_for(rp)
             detail = "full" if "--full" in sys.argv else "summary"
             print(json.dumps(analyze(rp, bp, detail=detail), indent=2, ensure_ascii=False))
+        elif cmd in ("-h", "--help", "help"):
+            print(__doc__)
         else:
             print(__doc__)
             sys.exit(1)

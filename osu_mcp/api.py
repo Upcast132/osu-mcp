@@ -35,7 +35,7 @@ class OsuError(RuntimeError):
 def _credentials() -> tuple[str, str]:
     cid, sec = os.environ.get("OSU_CLIENT_ID"), os.environ.get("OSU_CLIENT_SECRET")
     if (not cid or not sec) and CONFIG.exists():
-        cfg = json.loads(CONFIG.read_text())
+        cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
         cid, sec = cid or str(cfg.get("client_id", "")), sec or cfg.get("client_secret", "")
     if not cid or not sec:
         raise OsuError("Faltan credenciales. Corre `osu-mcp setup` o define OSU_CLIENT_ID y OSU_CLIENT_SECRET.")
@@ -44,7 +44,7 @@ def _credentials() -> tuple[str, str]:
 
 def _save_private(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2))
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
     path.chmod(0o600)
 
 
@@ -87,7 +87,7 @@ class OsuClient:
     def _user(self) -> str | None:
         if not TOKENS.exists():
             return None
-        tok = json.loads(TOKENS.read_text())
+        tok = json.loads(TOKENS.read_text(encoding="utf-8"))
         if tok.get("expires_at", 0) > time.time() + 60:
             return tok["access_token"]
         cid, sec = _credentials()

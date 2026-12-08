@@ -114,16 +114,26 @@ La API limita las peticiones: si responde 429, osu-mcp espera y reintenta (hasta
 
 ## Instalación
 
-Requiere Python 3.10 o más nuevo. Con [uv](https://docs.astral.sh/uv/) o [pipx](https://pipx.pypa.io):
+**Requisitos:** Python 3.10 o más nuevo (probado en 3.10 y 3.13; Linux, macOS y Windows en CI).
+Dependencias, que se instalan solas: `mcp>=1.22`, `numpy` y `httpx`. Opcional: `Pillow` para dibujar PNG
+(extra `render`). Con una versión de `mcp` anterior a 1.22 el server no arranca.
+
+La forma más simple es [uv](https://docs.astral.sh/uv/) (en Windows se instala con PowerShell, ver su guía) o
+[pipx](https://pipx.pypa.io):
 
 ```bash
-uv tool install git+https://github.com/Upcast132/osu-mcp            # o: pipx install git+https://github.com/Upcast132/osu-mcp
+uv tool install git+https://github.com/Upcast132/osu-mcp
 uv tool install "osu-mcp[render] @ git+https://github.com/Upcast132/osu-mcp"   # con PNG
+
+pipx install git+https://github.com/Upcast132/osu-mcp                            # alternativa con pipx
+pipx install "osu-mcp[render] @ git+https://github.com/Upcast132/osu-mcp"
 ```
 
-Sin instalar nada, `uvx --from git+https://github.com/Upcast132/osu-mcp osu-mcp serve` arranca el server.
+Sin instalar nada: `uvx --from git+https://github.com/Upcast132/osu-mcp osu-mcp serve`.
+Desde una copia local: `uv tool install ./osu-mcp`. Para actualizar: `uv tool upgrade osu-mcp`.
 
-Desde una copia local: `uv tool install ./osu-mcp`.
+Comprueba que quedó bien con `osu-mcp --help`. Si el shell no encuentra el comando, ejecuta `uv tool update-shell`
+(o `pipx ensurepath`) y abre otra terminal.
 
 ## Credenciales
 
@@ -138,7 +148,8 @@ osu-mcp login   # abre el navegador, autorizas, y guarda el token en ~/.config/o
 
 El token se renueva solo. Si deja de funcionar, corre `osu-mcp login` otra vez. También puedes definir
 `OSU_CLIENT_ID` y `OSU_CLIENT_SECRET` en vez de usar `setup`. En Windows los permisos 600 no aplican y el
-archivo queda protegido solo por las ACL de tu usuario.
+archivo queda protegido solo por las ACL de tu usuario. Si 7270 está ocupado, cambia el puerto en el cliente OAuth y
+define `OSU_REDIRECT_URI` con la misma URL.
 
 ## Conectarlo
 
@@ -148,7 +159,12 @@ Claude Code:
 claude mcp add osu -- osu-mcp serve
 ```
 
-Claude Desktop (`claude_desktop_config.json`):
+Claude Desktop: edita `claude_desktop_config.json` (menú Settings → Developer → Edit Config) y reinicia la app.
+
+| Sistema | Archivo |
+|---|---|
+| Windows | `%APPDATA%\Claude\claude_desktop_config.json` |
+| macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
 
 ```json
 {
@@ -158,15 +174,60 @@ Claude Desktop (`claude_desktop_config.json`):
 }
 ```
 
-Si el cliente no encuentra el comando, usa la ruta completa (`which osu-mcp` en Linux/macOS, `where osu-mcp` en Windows).
+Las apps de escritorio no heredan el `PATH` de tu terminal. Si no encuentran el comando, usa la ruta completa
+(`which osu-mcp` en Linux/macOS; `where osu-mcp` en Windows, normalmente `C:\Users\TU_USUARIO\.local\bin\osu-mcp.exe`,
+con las barras escritas `\\` dentro del JSON). Sin instalar nada también sirve:
+
+```json
+{ "mcpServers": { "osu": { "command": "uvx", "args": ["--from", "git+https://github.com/Upcast132/osu-mcp", "osu-mcp", "serve"] } } }
+```
+
+## Inicio rápido
+
+1. Instala (arriba) y corre `osu-mcp setup` y `osu-mcp login`. Sin credenciales solo funcionan el análisis de replays
+   locales y lo que ya esté en caché o en lazer.
+2. Si juegas en lazer, corre `osu-mcp index` una vez (tarda unos minutos la primera vez).
+3. Conéctalo a Claude y pregúntale cosas como:
+   - «Analiza mi último play local: ¿dónde pierdo UR?»
+   - «¿Qué tipo de patrón fallo más en este mapa?»
+   - «Compara mis dos últimos intentos de este mapa y dime qué notas fallo siempre.»
+   - «Hazme un resumen de la sesión de hoy y busca mapas de stream para practicar.»
+4. Los dibujos (`osu_render_map`) quedan como SVG/PNG en `~/.local/share/osu-mcp/renders/`; la respuesta trae la ruta.
+
+## Configuración (variables de entorno)
+
+| Variable | Para qué sirve | Por defecto |
+|---|---|---|
+| `OSU_CLIENT_ID`, `OSU_CLIENT_SECRET` | Credenciales OAuth (en vez de `osu-mcp setup`) | `~/.config/osu-mcp/config.json` |
+| `OSU_REDIRECT_URI` | Callback del login | `http://localhost:7270/callback` |
+| `OSU_LAZER_DIR` | Carpeta de datos de lazer | según el sistema (tabla de arriba) |
+| `OSU_MCP_CONFIG` | Dónde guarda config y tokens | `~/.config/osu-mcp` |
+| `OSU_MCP_DATA` | Dónde guarda caché, índice y dibujos | `~/.local/share/osu-mcp` |
+| `OSU_SKIN`, `OSU_SKINS_DIR` | Skin por defecto y carpeta extra donde buscarla | – |
+
+En Windows `~` es tu carpeta de usuario, así que los datos quedan en `C:\Users\TU_USUARIO\.config\osu-mcp` y
+`C:\Users\TU_USUARIO\.local\share\osu-mcp`. Las variables se pueden pasar al cliente MCP con la clave `"env"` de su configuración.
 
 ## Uso desde terminal
 
 ```bash
-osu-mcp analyze replay.osr
+osu-mcp --help
+osu-mcp analyze replay.osr             # busca el mapa en caché, lazer o API
 osu-mcp analyze replay.osr mapa.osu
 osu-mcp analyze lazer:<hash> --full
 ```
+
+## Problemas frecuentes
+
+| Mensaje o síntoma | Causa y solución |
+|---|---|
+| `Faltan credenciales` | Corre `osu-mcp setup` o define `OSU_CLIENT_ID` y `OSU_CLIENT_SECRET`. |
+| Tools que piden login fallan | Corre `osu-mcp login` (token de usuario). |
+| `No encontré el almacén de lazer` | Define `OSU_LAZER_DIR` con la carpeta que muestra «Open osu! folder» en lazer. |
+| `osu_local_replays` pide indexar | Corre `osu-mcp index` una vez. |
+| El cliente no encuentra `osu-mcp` | Usa la ruta completa o `uvx` (ver «Conectarlo»). |
+| Cambié el código y no se nota | El cliente sigue con el proceso viejo: reconecta el server (`/mcp` en Claude Code). |
+| Error 429 | Es el límite de la API de osu!; osu-mcp reintenta solo hasta ~1 minuto. |
 
 ## Privacidad
 
